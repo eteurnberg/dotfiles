@@ -316,6 +316,7 @@ step_symlinks() {
     done
     mkdir -p "${HOME}/.config/tmux"
     link_dotfile "$DOTFILES_DIRECTORY/tmux.conf" "${HOME}/.config/tmux/tmux.conf"
+    link_dotfile "$DOTFILES_DIRECTORY/tmux/layouts" "${HOME}/.config/tmux/layouts"
 
     # Symlink the whole nvim/ directory as one unit, unlike the per-file
     # treatment above -- Neovim's XDG layout keeps all plugin/cache/state data

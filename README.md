@@ -168,6 +168,7 @@ Prefix is `C-q`. Plugins are managed by tpm and installed by `./install.sh`.
 | `prefix + C-h` / `prefix + C-l` | previous/next window |
 | `prefix + Escape` | copy mode (`v` select, `C-v` rectangle, `y` copy, `Escape` exit) |
 | `prefix + g` | lazygit in a popup |
+| `prefix + N` | new window from a layout template |
 | `prefix + ?` | list every binding, with descriptions |
 
 Copying in copy mode puts the text on the system clipboard, over SSH too.
