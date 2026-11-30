@@ -210,6 +210,33 @@ safari () {
     open -a "Safari" "$1"
 }
 
+# Render any pandoc-readable file to PDF via typst. Output defaults to the
+# input's name with its extension swapped for .pdf; -o/--output overrides it.
+# Prints the output path, so open_pdf can reuse it.
+convert_pdf() {
+  local -a output
+  zparseopts -D -E -F -- o:=output -output:=output || return 1
+  if (( $# != 1 )); then
+    echo "usage: $0 [-o|--output file.pdf] input" >&2
+    return 1
+  fi
+  local input=$1
+  # zparseopts keeps the "=" of --output=file.
+  local pdf=${${output[-1]}#=}
+  pdf=${pdf:-${input:r}.pdf}
+  if [[ $pdf:A == $input:A ]]; then
+    echo "$0: output would overwrite the input -- pass -o" >&2
+    return 1
+  fi
+  command pandoc --to=pdf --pdf-engine=typst -o "$pdf" -- "$input" && print -r -- "$pdf"
+}
+
+# convert_pdf, then open the result in the default PDF viewer (Preview).
+open_pdf() {
+  local pdf
+  pdf=$(convert_pdf "$@") && open "$pdf"
+}
+
 dotnet() {
   if [[ "$1" == "ef" && "$PWD" == "$HOME/Dev/mavatar"(|/*) ]]; then
     command dotnet ef "${@:2}" \
