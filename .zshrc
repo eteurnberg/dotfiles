@@ -10,12 +10,20 @@ fi
 
 # Machine/personal-specific values (emails, tokens, etc.) not tracked in the
 # dotfiles repo. See .zshrc.local.example for the expected shape.
-[ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
+[ -f "$ZDOTDIR/.zshrc.local" ] && source "$ZDOTDIR/.zshrc.local"
 
 # Path to your oh-my-zsh installation.
-export ZSH=~/.oh-my-zsh
+export ZSH="$XDG_DATA_HOME/oh-my-zsh"
 
-# The theme to use. Look in: ~/.oh-my-zsh/themes/
+# Set before oh-my-zsh loads, which only fills them in when unset. HISTFILE
+# overrides macOS's /etc/zshrc, which would put it in $ZDOTDIR. zsh won't
+# create either directory itself.
+HISTFILE="$XDG_STATE_HOME/zsh/history"
+ZSH_COMPDUMP="$XDG_CACHE_HOME/zsh/zcompdump-$ZSH_VERSION"
+[[ -d ${HISTFILE:h} ]] || mkdir -p ${HISTFILE:h}
+[[ -d ${ZSH_COMPDUMP:h} ]] || mkdir -p ${ZSH_COMPDUMP:h}
+
+# The theme to use. Look in: $ZSH/themes/
 ZSH_THEME="powerlevel10k/powerlevel10k"
 DEFAULT_USER="$USER"
 
@@ -30,8 +38,8 @@ DISABLE_AUTO_TITLE="true"
 # much, much faster.
 DISABLE_UNTRACKED_FILES_DIRTY="true"
 
-# Which plugins would you like to load? (plugins can be found in ~/.oh-my-zsh/plugins/*)
-# Custom plugins may be added to ~/.oh-my-zsh/custom/plugins/
+# Which plugins would you like to load? (plugins can be found in $ZSH/plugins/*)
+# Custom plugins may be added to $ZSH/custom/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 plugins=(git npm tmux colored-man-pages docker docker-compose ng web-search kubectl gcloud vi-mode
   dotnet rust history-substring-search extract fzf
@@ -39,7 +47,7 @@ plugins=(git npm tmux colored-man-pages docker docker-compose ng web-search kube
 
 # User configuration
 
-# The dotfiles repo itself. :A resolves ~/.zshrc through its symlink to the
+# The dotfiles repo itself. :A resolves $ZDOTDIR/.zshrc through its symlink to the
 # repo checkout, then :h takes the containing directory.
 export DOTFILES_REPO=${${(%):-%N}:A:h}
 
@@ -249,7 +257,7 @@ dotnet() {
 
 create_mimer_token() {
   if [ -z "${WORK_EMAIL:-}" ]; then
-    echo "WORK_EMAIL is not set -- add it to ~/.zshrc.local" >&2
+    echo "WORK_EMAIL is not set -- add it to $ZDOTDIR/.zshrc.local" >&2
     return 1
   fi
   command mimer-token --org 1 --user 7 --email "$WORK_EMAIL" --role admin

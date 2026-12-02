@@ -46,8 +46,17 @@ DOTFILES_DIRECTORY="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 export DOTFILES_DIRECTORY
 
 # Variables, make any wanted changes here
+# .zshenv exports these, but a first run on a fresh machine comes from bash
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+ZSH_CONFIG_DIR="$XDG_CONFIG_HOME/zsh"  # .zshenv sets ZDOTDIR to this
+GIT_CONFIG_DIR="$XDG_CONFIG_HOME/git"
+
 TPM_LOCATION=~/.config/tmux/plugins/tpm
-OH_MY_ZSH_LOCATION=~/.oh-my-zsh
+OH_MY_ZSH_LOCATION="$XDG_DATA_HOME/oh-my-zsh"
+LEGACY_OH_MY_ZSH_LOCATION=~/.oh-my-zsh
 OH_MY_ZSH_THEME_LOCATION="$OH_MY_ZSH_LOCATION/custom/themes/powerlevel10k"
 # Cleared by step_zsh -- see there for why
 STALE_POWERLEVEL9K_LOCATION="$OH_MY_ZSH_LOCATION/custom/themes/powerlevel9k"
@@ -57,8 +66,9 @@ ZSH_CUSTOM_COMPLETIONS_DIR="$OH_MY_ZSH_LOCATION/custom/completions"
 FONTS_DIR="$DOTFILES_DIRECTORY/fonts"
 PITSTOP_DIRECTORY="${PITSTOP_DIRECTORY:-$HOME/dev/pitstop}"
 
-# List of dotfiles being kept track of
-dotfiles=(".vimrc" ".zshenv" ".zprofile" ".zshrc" ".gitconfig" ".gitignore_global")
+# Tracked files that live directly in ~. The rest go under ~/.config, see
+# step_symlinks.
+dotfiles=(".vimrc" ".zshenv")
 
 # Where pre-existing real files get moved before being replaced by a symlink
 BACKUP_DIR="${HOME}/.dotfiles_backup/$(date +%Y%m%d%H%M%S)"
@@ -67,12 +77,13 @@ BACKUP_DIR="${HOME}/.dotfiles_backup/$(date +%Y%m%d%H%M%S)"
 #   bootstrap -> packages (installs the brew that Brewfile install needs)
 #   packages -> neovim   (needs nvim installed)
 #   packages -> tmux     (tpm's plugin install needs the tmux binary)
+#   symlinks -> xdg      (the moved files land in directories symlinks creates)
 #   symlinks -> neovim   (Lazy sync reads ~/.config/nvim)
 #   symlinks -> tmux     (tpm reads the plugin list from ~/.config/tmux/tmux.conf,
 #                         and picks its plugin directory by that file's presence)
-#   omz      -> zsh      (plugins live under ~/.oh-my-zsh/custom)
-#   omz      -> completions (they land under ~/.oh-my-zsh/custom)
-STEPS=(bootstrap packages omz zsh completions fonts symlinks tmux git neovim shell)
+#   omz      -> zsh      (plugins live under $OH_MY_ZSH_LOCATION/custom)
+#   omz      -> completions (they land under $OH_MY_ZSH_LOCATION/custom)
+STEPS=(bootstrap packages omz zsh completions fonts symlinks xdg tmux neovim shell)
 
 # Runnable by name, but never part of a full run -- see the header. Both also
 # depend on bootstrap, for the same reason packages does.
@@ -88,7 +99,7 @@ step_description() {
         tmux)        echo "Install Tmux Plugin Manager (tpm) and the plugins tmux.conf declares" ;;
         fonts)       echo "Install Powerline fonts" ;;
         symlinks)    echo "Symlink tracked config into place, plus the 'dotfiles' command" ;;
-        git)         echo "Point git at the global gitignore" ;;
+        xdg)         echo "Move untracked config, history and caches from ~ into the XDG directories" ;;
         neovim)      echo "Install/sync lazy.nvim-managed Neovim plugins" ;;
         shell)       echo "Make zsh the login shell" ;;
         apps)        echo "Install the GUI applications listed in Brewfile.apps" ;;
@@ -114,6 +125,34 @@ link_dotfile() {
     # self-referential nvim/nvim. Harmless for file symlinks, required for
     # directory ones, and supported by both BSD and GNU ln.
     ln -sfnv "$src" "$dest"
+}
+
+# Clear $1, a path a tracked file used to be linked to: a symlink is removed,
+# a real file is backed up.
+retire_dotfile() {
+    local stale="$1"
+
+    if [ -L "$stale" ]; then
+        rm -v "$stale"
+    elif [ -e "$stale" ]; then
+        mkdir -p "$BACKUP_DIR"
+        mv -v "$stale" "$BACKUP_DIR/"
+    fi
+}
+
+# Move $1 to $2 unless $2 already exists, in which case $1 is left for a
+# manual merge rather than overwritten.
+move_to_xdg() {
+    local src="$1"
+    local dest="$2"
+
+    [ -e "$src" ] || return 0
+    if [ -e "$dest" ]; then
+        echo "Both $src and $dest exist -- merge them by hand, then delete $src." >&2
+        return 0
+    fi
+    mkdir -p "$(dirname "$dest")"
+    mv -v "$src" "$dest"
 }
 
 # Install the two things every later step assumes but nothing else provides.
@@ -172,10 +211,16 @@ register_notifier() {
     open -g "$notifier_app" 2>/dev/null
 }
 
-# Install oh-my-zsh, if not installed already
+# Install oh-my-zsh, if not installed already. An install at the old ~
+# location is moved instead, along with the theme and plugins under custom/.
 step_omz() {
+    move_to_xdg "$LEGACY_OH_MY_ZSH_LOCATION" "$OH_MY_ZSH_LOCATION"
+
+    # KEEP_ZSHRC stops the installer replacing .zshrc with its template; the
+    # symlinks step links the tracked one into $ZSH_CONFIG_DIR.
     if [ ! -d "$OH_MY_ZSH_LOCATION" ]; then
-        sh -c "$(curl -fsSL https://raw.github.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+        ZSH="$OH_MY_ZSH_LOCATION" ZDOTDIR="$ZSH_CONFIG_DIR" KEEP_ZSHRC=yes \
+            sh -c "$(curl -fsSL https://raw.github.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
     fi
 }
 
@@ -243,7 +288,7 @@ step_completions() {
     # oh-my-zsh only rebuilds the dump when $fpath or its own git revision
     # changes, so a new file in an already-listed dir needs this to be noticed.
     if [ "$refresh_cache" -eq 1 ]; then
-        rm -f "${ZDOTDIR:-$HOME}"/.zcompdump*
+        rm -f "$XDG_CACHE_HOME"/zsh/zcompdump*
         echo "Cleared the zsh completion cache -- run 'reload' or open a new shell to pick the new completions up."
     fi
 }
@@ -307,16 +352,30 @@ step_symlinks() {
     # tmux searches ~/.tmux.conf *before* ~/.config/tmux/tmux.conf, so a stale
     # one keeps winning and the move would silently have no effect.
     for stale in "${HOME}/.tmux.conf" "${HOME}/.tmuxline_snapshot.conf"; do
-        if [ -L "$stale" ]; then
-            rm -v "$stale"
-        elif [ -e "$stale" ]; then
-            mkdir -p "$BACKUP_DIR"
-            mv -v "$stale" "$BACKUP_DIR/"
-        fi
+        retire_dotfile "$stale"
     done
     mkdir -p "${HOME}/.config/tmux"
     link_dotfile "$DOTFILES_DIRECTORY/tmux.conf" "${HOME}/.config/tmux/tmux.conf"
     link_dotfile "$DOTFILES_DIRECTORY/tmux/layouts" "${HOME}/.config/tmux/layouts"
+
+    # zsh reads these from $ZDOTDIR, which ~/.zshenv sets. .zshenv is linked
+    # here as well because nested shells inherit ZDOTDIR and look for it here.
+    for stale in "${HOME}/.zprofile" "${HOME}/.zshrc"; do
+        retire_dotfile "$stale"
+    done
+    mkdir -p "$ZSH_CONFIG_DIR"
+    for dotfile in ".zshenv" ".zprofile" ".zshrc"; do
+        link_dotfile "$DOTFILES_DIRECTORY/${dotfile}" "${ZSH_CONFIG_DIR}/${dotfile}"
+    done
+
+    # git reads ~/.gitconfig ahead of the XDG file, and `git config --global`
+    # writes to it whenever it exists, so the old link has to go entirely.
+    for stale in "${HOME}/.gitconfig" "${HOME}/.gitignore_global"; do
+        retire_dotfile "$stale"
+    done
+    mkdir -p "$GIT_CONFIG_DIR"
+    link_dotfile "$DOTFILES_DIRECTORY/.gitconfig" "${GIT_CONFIG_DIR}/config"
+    link_dotfile "$DOTFILES_DIRECTORY/.gitignore_global" "${GIT_CONFIG_DIR}/ignore"
 
     # Symlink the whole nvim/ directory as one unit, unlike the per-file
     # treatment above -- Neovim's XDG layout keeps all plugin/cache/state data
@@ -337,13 +396,37 @@ step_symlinks() {
     fi
 }
 
-# Config git to use new global gitignore file. Quoted so the shell doesn't
-# expand the tilde before git sees it -- git expands ~/ itself when reading
-# config, so this stays portable across machines/usernames instead of
-# baking in an absolute path
-step_git() {
-    # shellcheck disable=SC2088
-    git config --global core.excludesfile '~/.gitignore_global'
+# Move what tools left in ~ before .zshenv pointed them at the XDG
+# directories. A no-op once done, and on a fresh machine.
+step_xdg() {
+    move_to_xdg "${HOME}/.gitconfig.local" "${GIT_CONFIG_DIR}/config.local"
+    move_to_xdg "${HOME}/.zshrc.local" "${ZSH_CONFIG_DIR}/.zshrc.local"
+
+    # Shells still open from before the move keep appending to the old file
+    # when they exit, so this merges rather than refusing like move_to_xdg.
+    local old_history="${HOME}/.zsh_history"
+    local new_history="${XDG_STATE_HOME}/zsh/history"
+    if [ -f "$old_history" ]; then
+        mkdir -p "$(dirname "$new_history")"
+        if [ -f "$new_history" ]; then
+            cat "$old_history" "$new_history" > "${new_history}.merge"
+            mv "${new_history}.merge" "$new_history"
+            rm -v "$old_history"
+        else
+            mv -v "$old_history" "$new_history"
+        fi
+    fi
+
+    # Caches -- regenerated on demand, so nothing to keep
+    rm -fv "${HOME}"/.zcompdump*
+    if [ -d "${HOME}/.npm" ] && [ ! -L "${HOME}/.npm" ]; then
+        rm -rf "${HOME}/.npm"
+        echo "Removed ~/.npm (npm's cache is now under $XDG_CACHE_HOME/npm)."
+    fi
+
+    # Precreated so the AWS and Azure CLIs, which .zshenv points here, find a
+    # home for their config on first use.
+    mkdir -p "$XDG_CONFIG_HOME/aws" "$XDG_CONFIG_HOME/azure"
 }
 
 # Install/sync lazy.nvim-managed Neovim plugins, if nvim is installed. Runs

@@ -1,5 +1,5 @@
-# Copy this file to ~/.gitconfig.local and fill in real values.
-# ~/.gitconfig.local is machine/personal-specific and is never tracked in this
+# Copy this file to ~/.config/git/config.local and fill in real values.
+# ~/.config/git/config.local is machine/personal-specific and is never tracked in this
 # repo -- .gitconfig includes it automatically if present.
 #
 # A plain [user] block here overrides the tracked default for every repo on
@@ -8,4 +8,4 @@
 # tracked repo.
 
 [includeIf "gitdir:~/Dev/employer/"]
-	path = ~/.gitconfig.work
+	path = ~/.config/git/config.work

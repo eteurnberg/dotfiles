@@ -32,3 +32,20 @@ fi
 
 export PATH
 export EDITOR='nvim'
+
+# XDG Base Directories
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_DATA_HOME="$HOME/.local/share"
+export XDG_STATE_HOME="$HOME/.local/state"
+export XDG_CACHE_HOME="$HOME/.cache"
+
+# zsh reads .zprofile/.zshrc from here. This file has to stay at ~/.zshenv to
+# set it, and is also linked into $ZDOTDIR: once ZDOTDIR is exported, nested
+# shells look for .zshenv there instead of in ~.
+export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
+
+# Tools that default to ~, pointed into the XDG directories
+export npm_config_cache="$XDG_CACHE_HOME/npm"
+export AWS_CONFIG_FILE="$XDG_CONFIG_HOME/aws/config"
+export AWS_SHARED_CREDENTIALS_FILE="$XDG_CONFIG_HOME/aws/credentials"
+export AZURE_CONFIG_DIR="$XDG_CONFIG_HOME/azure"

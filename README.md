@@ -5,7 +5,13 @@ both macOS and Ubuntu. Kept public mainly for my own convenience, but you're
 welcome to use them.
 
 Tracked files are symlinked into place, so editing one here takes effect
-immediately — no reinstall needed.
+immediately — no reinstall needed. Config goes in the
+[XDG base directories](https://specifications.freedesktop.org/basedir-spec/latest/)
+(`~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache`) wherever the tool
+allows it. `.zshenv` exports their paths, sets `ZDOTDIR` so zsh reads its config
+from `~/.config/zsh`, and points npm's cache and the AWS and Azure CLIs into
+them as well. `~/.zshenv` itself has to stay in `~`, since it is what sets
+`ZDOTDIR`; `~/.vimrc` does too.
 
 ## Installing
 
@@ -19,7 +25,7 @@ this may ask for a password.
 Backup anything you already have at the same paths first — existing real files
 are moved to `~/.dotfiles_backup/<timestamp>`, but symlinks are overwritten.
 `.gitconfig` carries my name and email, so change those — or leave them and put
-your own in `~/.gitconfig.local`, which is untracked and included last. See
+your own in `~/.config/git/config.local`, which is untracked and included last. See
 `.gitconfig.local.example`.
 
 Two further steps are opt-in and never part of a full run:
@@ -112,7 +118,7 @@ Security → App Management). Grant it once, restart the terminal, and re-run
 | `dockerka` | stop all running containers |
 
 `dotfiles completions` generates tab completions into
-`~/.oh-my-zsh/custom/completions` and clears the completion cache, so run
+`~/.local/share/oh-my-zsh/custom/completions` and clears the completion cache, so run
 `reload` afterwards. Currently just `dotnet`, which needs the .NET 10 SDK;
 re-run it after an SDK upgrade to pick up new commands and flags.
 
@@ -123,12 +129,17 @@ version it doesn't have — it says so and you run `fnm install`. Coming from
 nvm, install your versions once (`fnm install 24 && fnm default 24`); `~/.nvm`
 can then be deleted.
 
-Machine-specific values (work email, tokens) go in `~/.zshrc.local`, which is
-untracked — see `.zshrc.local.example`. Git identity works the same way:
-`~/.gitconfig.local` is included last by `.gitconfig`, so a `[user]` block
+Machine-specific values (work email, tokens) go in `~/.config/zsh/.zshrc.local`,
+which is untracked — see `.zshrc.local.example`. Git identity works the same way:
+`~/.config/git/config.local` is included last by `.gitconfig`, so a `[user]` block
 there overrides the tracked default, and an `includeIf` scopes a work email to
 one directory tree without putting the employer's name in this repo. See
 `.gitconfig.local.example`.
+
+Shell history is kept in `~/.local/state/zsh/history` and the completion cache
+in `~/.cache/zsh`. On a machine set up before the move to XDG, `dotfiles
+symlinks xdg` (after `dotfiles omz`, which moves oh-my-zsh) moves the old files
+out of `~`, then open a new shell.
 
 ## Neovim
 

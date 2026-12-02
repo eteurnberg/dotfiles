@@ -2,7 +2,6 @@
 	name = Emil Teurnberg
 	email = e.teurnberg@gmail.com
 [core]
-	excludesfile = ~/.gitignore_global
 	editor = nvim
 	pager = delta
 [push]
@@ -36,6 +35,6 @@
 # and git ignores the path silently when it doesn't exist. Last include wins,
 # so this must stay at the end of the file.
 [include]
-	path = ~/.gitconfig.local
+	path = ~/.config/git/config.local
 [url "git@github.com:"]
 	insteadOf = https://github.com/
