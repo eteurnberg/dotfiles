@@ -1,3 +1,4 @@
 fonts/
 *.swp
 Brewfile*.lock.json
+tmp_notes/
