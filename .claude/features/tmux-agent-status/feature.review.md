@@ -1,0 +1,10 @@
+Verdict: approve
+
+Findings:
+1. [suggestion] Requirement 3: "the current window of a session that has an attached client, and that client's terminal has focus" doesn't say what happens with two or more clients attached to the same session, or to different sessions, when only one has terminal focus. The spec stage could reasonably choose differently, and it changes when a pane turns idle. Fix: add one sentence, e.g. "viewed if any attached client showing it has focus".
+2. [suggestion] Requirement 2 and the Outcome: the Outcome says every display matches a session's state within 5 seconds of Claude Code reporting a change. Requirement 2 allows a pane to stay *needs you* indefinitely if a dismissed dialog reports no event. The brief admits this as a known limitation, but the Outcome doesn't carry the caveat. Fix: add "except a dismissed dialog that Claude Code doesn't report" to the Outcome, or name a ceiling you'd accept. The spec's hook check (open question 2) then settles it either way.
+3. [suggestion] Outcome vs requirements: the Outcome says one key cycles through "the sessions that need me". Requirement 7 cycles through *needs you* and *done* panes. Fix: change the Outcome wording to "need me or finished".
+4. [suggestion] Requirement 15 and Delivery: requirement 9 and the Outcome's click-to-pane claim, plus requirements 10 and 14, are only verified after the pitstop hand-off, once this repo is already merged. Requirement 10 is the one most likely to fail, and it is also the one the open questions say could force a `bin/pitstop` change. Fix: have the spec stage settle in advance, by running `claude -p` with the hooks, whether hooks fire in headless sessions and how to tell them apart. The brief already routes this through the open questions, so this is only a reminder to do it before merge.
+5. [suggestion] Requirement 12: it forbids restoring Claude state after a tmux restore, but nothing in the Outcome needs that. It reads as a design constraint. Fix: state the reason (stale state after a restart would be wrong) or drop it.
+
+Addressed after this review (wording only): 1, 2, 3 and 5. Finding 4 is carried into the spec stage.
