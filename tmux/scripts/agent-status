@@ -9,6 +9,7 @@
 #   agent-status hook <event>   from Claude Code hooks; prints nothing
 #   agent-status seen           mark viewed done panes idle
 #   agent-status sweep          repair stale state; print the attention counts
+#   agent-status list           panes needing attention, in jump order
 #
 # Runs against whichever server $TMUX names, else the default one. Every
 # subcommand exits 0. Written for bash 3.2.
@@ -135,6 +136,17 @@ cmd_sweep() {
     print_counts
 }
 
+# cmd_list: "<pane> <state> <session>:<window>" for needs panes, then done
+# panes, each oldest first; ties break on the numeric pane id.
+cmd_list() {
+    t list-panes -a -F '#{@agent_state}|#{@agent_since}|#{s/%//:pane_id}|#{session_name}:#{window_name}' |
+        sed -n 's/^needs|/0|needs|/p; s/^done|/1|done|/p' |
+        sort -t'|' -k1,1n -k3,3n -k4,4n |
+        while IFS='|' read -r _ state _ pane name; do
+            printf '%%%s %s %s\n' "$pane" "$state" "$name"
+        done
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -182,6 +194,7 @@ main() {
         hook) cmd_hook "$@" >/dev/null 2>&1 ;;
         seen) cmd_seen ;;
         sweep) cmd_sweep ;;
+        list) cmd_list ;;
     esac
 }
 

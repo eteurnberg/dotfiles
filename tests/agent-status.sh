@@ -53,6 +53,14 @@ window_opt() { T show -wv -t "$1" "$2"; }
 # new_pane <session>: a fresh single-pane window; prints its pane id.
 new_pane() { T new-window -d -P -F '#{pane_id}' -t "$1:"; }
 
+# clear_states: no pane has a state, so lists and counts start empty.
+clear_states() {
+    local pane
+    while read -r pane; do
+        T set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
+    done < <(T list-panes -a -F '#{pane_id}')
+}
+
 # aged <pane> <seconds>: backdates @agent_since instead of sleeping.
 aged() { T set -p -t "$1" @agent_since "$(($(date +%s) - $2))"; }
 
@@ -304,9 +312,7 @@ sweep >/dev/null
 check "R3: a viewed done pane turns idle on sweep" idle "$(state "$P")"
 
 echo "R5: status counts"
-while read -r pane; do
-    T set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
-done < <(T list-panes -a -F '#{pane_id}')
+clear_states
 check "R5: sweep with no needs and no done prints nothing" "" "$(sweep)"
 A=$(new_pane main)
 B=$(new_pane main)
@@ -340,6 +346,25 @@ for mouse in off on; do
         "$(T display -p -t "$Q" '#{E:pane-border-format}')"
 done
 T set -gu mouse
+
+echo "R7: attention list"
+clear_states
+C=$(T new-window -d -P -F '#{pane_id}' -t main: -n wc)
+A=$(T new-window -d -P -F '#{pane_id}' -t main: -n wa)
+B=$(T new-window -d -P -F '#{pane_id}' -t main: -n wb)
+hook "$C" prompt
+hook "$C" stop
+hook "$A" needs
+hook "$B" needs
+aged "$C" 30
+aged "$A" 20
+aged "$B" 10
+check "R7: list with A, B needs (A older) and C done → A, B, C" \
+    "$A needs main:wa|$B needs main:wb|$C done main:wc" \
+    "$(/bin/bash "$SCRIPT" list | paste -sd '|' -)"
+T set -p -t "$B" @agent_since "$(T display -p -t "$A" '#{@agent_since}')"
+check "R7: list breaks a tie on the numeric pane id" "$A|$B" \
+    "$(/bin/bash "$SCRIPT" list | head -2 | cut -d' ' -f1 | paste -sd '|' -)"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
