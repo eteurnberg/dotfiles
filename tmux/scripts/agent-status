@@ -21,6 +21,12 @@ set -u
 # The notification's click action runs this with a minimal environment.
 PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
+# Every Claude dialog's footer holds this. If a release drops it, closed
+# dialogs are detected early instead of late.
+AGENT_DIALOG_FOOTER='Esc to cancel'
+# Seconds between PermissionRequest and the dialog being drawn.
+DIALOG_GRACE=3
+
 t() { tmux "$@" 2>/dev/null; }
 
 # is_viewed <pane>: the active pane of its session's current window, with a
@@ -81,22 +87,33 @@ sync_window() {
     t "${activity[@]}" \; "${border[@]}"
 }
 
+# shows_dialog <pane>: the footer is in the last 5 non-empty screen lines,
+# where Claude draws it above its status line. -J joins wrapped lines.
+shows_dialog() {
+    t capture-pane -pJ -t "$1" | grep -v '^[[:space:]]*$' | tail -n 5 |
+        grep -qF "$AGENT_DIALOG_FOOTER"
+}
+
 unset_all() {
     t set -pu -t "$1" @agent_state \; set -pu -t "$1" @agent_since \; set -pu -t "$1" @agent_pid
 }
 
 cmd_sweep() {
-    local pane window pid border windows=' '
+    local pane window pid state since border now windows=' '
+    now=$(date +%s)
 
     # The window-level border is only ever set by sync_window, and the global
     # default is off, so an effective "top" marks a window to recheck.
-    while IFS='|' read -r pane window pid border; do
+    while IFS='|' read -r pane window pid state since border; do
         [ -n "$pid" ] || [ "$border" = top ] || continue
         case "$windows" in *" $window "*) ;; *) windows="$windows$window " ;; esac
         if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
             unset_all "$pane"
+        elif [ "$state" = needs ] && [ $((now - ${since:-0})) -ge "$DIALOG_GRACE" ] &&
+            ! shows_dialog "$pane"; then
+            set_state "$pane" working
         fi
-    done < <(t list-panes -a -F '#{pane_id}|#{window_id}|#{@agent_pid}|#{pane-border-status}')
+    done < <(t list-panes -a -F '#{pane_id}|#{window_id}|#{@agent_pid}|#{@agent_state}|#{@agent_since}|#{pane-border-status}')
 
     for window in $windows; do sync_window "$window"; done
 }

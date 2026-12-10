@@ -53,6 +53,25 @@ window_opt() { T show -wv -t "$1" "$2"; }
 # new_pane <session>: a fresh single-pane window; prints its pane id.
 new_pane() { T new-window -d -P -F '#{pane_id}' -t "$1:"; }
 
+# aged <pane> <seconds>: backdates @agent_since instead of sleeping.
+aged() { T set -p -t "$1" @agent_since "$(($(date +%s) - $2))"; }
+
+FOOTER='Esc to cancel'
+
+# dialog_pane <session> <text>: a fresh window showing <text> (printf %b) like
+# a Claude dialog; waits until it is drawn and prints the pane id.
+dialog_pane() {
+    local pane tries=0
+    # shellcheck disable=SC2016 # $DIALOG expands in the pane's shell
+    pane=$(T new-window -d -P -F '#{pane_id}' -t "$1:" -e "DIALOG=$2" \
+        'printf "%b\n" "$DIALOG"; exec sleep 3600')
+    until grep -qF "$FOOTER" <<<"$(T capture-pane -pJ -t "$pane")" || [ "$tries" -ge 100 ]; do
+        sleep 0.05
+        tries=$((tries + 1))
+    done
+    echo "$pane"
+}
+
 # The test runner may itself be inside tmux; nothing may leak from that.
 unset TMUX_PANE CLAUDE_PID CLAUDE_CODE_ENTRYPOINT
 
@@ -216,6 +235,39 @@ check "R11: dead claude pid, then sweep → all options unset" "||" \
     "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}|#{@agent_since}')"
 check "R11: dead claude pid, then sweep → activity monitoring restored" "" \
     "$(window_opt "$P" monitor-activity)"
+
+echo "R2: closed dialogs"
+P=$(new_pane main)
+hook "$P" needs
+aged "$P" 1
+sweep >/dev/null
+check "R2: needs set 1 s ago without the footer, then sweep → stays needs" needs "$(state "$P")"
+aged "$P" 4
+sweep >/dev/null
+check "R2: needs 4 s old without the footer, then sweep → working" working "$(state "$P")"
+P=$(dialog_pane main " Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n\\n $FOOTER · Tab to amend")
+hook "$P" needs
+aged "$P" 4
+sweep >/dev/null
+check "R2: needs 4 s old with the footer, then sweep → stays needs" needs "$(state "$P")"
+T new-session -d -s narrow -x 30 -y 10
+P=$(dialog_pane narrow " Do you want to proceed?\\n 1. Yes  2. No\\n ··················· $FOOTER · Tab to amend")
+check "R2: setup: the footer wraps in a 30-column pane" "30|no" \
+    "$(T display -p -t "$P" '#{pane_width}')|$(grep -qF "$FOOTER" <<<"$(T capture-pane -p -t "$P")" && echo yes || echo no)"
+hook "$P" needs
+aged "$P" 4
+sweep >/dev/null
+check "R2: needs 4 s old with a wrapped footer, then sweep → stays needs" needs "$(state "$P")"
+
+echo "R6: border label after a closed dialog"
+P=$(new_pane main)
+T split-window -d -t "$P"
+hook "$P" needs
+check "R6: setup: two-pane window with needs → pane-border-status top" top \
+    "$(window_opt "$P" pane-border-status)"
+aged "$P" 4
+sweep >/dev/null
+check "R6: needs, footer gone, sweep → border unset" "" "$(window_opt "$P" pane-border-status)"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
