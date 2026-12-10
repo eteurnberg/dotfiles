@@ -92,6 +92,9 @@ THEME_STATUS_RIGHT='#[fg=colour7] %H:%M #h '
 T set -g status-right "$THEME_STATUS_RIGHT"
 T source-file "$ROOT/tmux/agent-status.conf"
 T set -g @agent_status "$SCRIPT"
+# tmux.conf's own window formats, which carry the marker.
+grep -E '^set -wg window-status(-current)?-format ' "$ROOT/tmux.conf" >"$WORK/formats.conf"
+T source-file "$WORK/formats.conf"
 TMUX="$(T display -p '#{socket_path},#{pid},0')"
 export TMUX
 
@@ -372,6 +375,40 @@ for mouse in off on; do
         "$(T display -p -t "$Q" '#{E:pane-border-format}')"
 done
 T set -gu mouse
+
+echo "R4: window markers"
+# marked_window <name> <state>...: a window with one pane per state; prints
+# its id. A state of "-" leaves that pane without one.
+marked_window() {
+    local name="$1" pane first=1 st
+    shift
+    for st in "$@"; do
+        if [ "$first" = 1 ]; then
+            pane=$(T new-window -d -n "$name" -P -F '#{pane_id}' -t main:)
+            first=0
+        else
+            pane=$(T split-window -d -P -F '#{pane_id}' -t "$pane")
+        fi
+        [ "$st" = - ] && continue
+        T set -p -t "$pane" @agent_state "$st" \; set -p -t "$pane" @agent_since "$(date +%s)"
+    done
+    T display -p -t "$pane" '#{window_id}'
+}
+NEEDS=' #[fg=colour1]!'
+DONE=' #[fg=colour2]✓'
+for case in "needs|needs|$NEEDS" "two-needs|needs needs|$NEEDS" "done|done|$DONE" \
+    "both|needs done working|$NEEDS$DONE" "neither|working idle -|"; do
+    IFS='|' read -r name states marker <<<"$case"
+    # shellcheck disable=SC2086 # states is a word list
+    W=$(marked_window "$name" $states)
+    I=$(T display -p -t "$W" '#{window_index}')
+    check "R4: window-status-format, $name" \
+        "#[fg=colour10,bg=colour0] $I #[fg=colour10,bg=colour0] $name$marker#[fg=colour10,bg=colour0] " \
+        "$(T display -p -t "$W" '#{E:window-status-format}')"
+    check "R4: window-status-current-format, $name" \
+        "#[fg=colour0,bg=colour11,nobold,nounderscore,noitalics]#[fg=colour7,bg=colour11] $I #[fg=colour7,bg=colour11] $name$marker#[fg=colour7,bg=colour11] #[fg=colour11,bg=colour0,nobold,nounderscore,noitalics]" \
+        "$(T display -p -t "$W" '#{E:window-status-current-format}')"
+done
 
 echo "R7: attention list"
 clear_states
