@@ -82,7 +82,7 @@ check "R1: needs → needs" needs "$(state "$P")"
 T set -g @agent_test_unfocused on
 hook "$P" stop
 T set -gu @agent_test_unfocused
-check "R1: stop while unfocused → done" done "$(state "$P")"
+check "R1: stop while unfocused → done" "done" "$(state "$P")"
 
 echo "R2: leaving needs you"
 P=$(new_pane main)
@@ -103,25 +103,96 @@ hook "$P" prompt
 T set -g @agent_test_unfocused on
 hook "$P" stop
 T set -gu @agent_test_unfocused
-check "R3: stop with @agent_test_unfocused on → done" done "$(state "$P")"
+check "R3: stop with @agent_test_unfocused on → done" "done" "$(state "$P")"
 INACTIVE=$(T split-window -d -P -F '#{pane_id}' -t "$P")
 hook "$INACTIVE" prompt
 hook "$INACTIVE" stop
-check "R3: stop on an inactive pane of the current window → done" done "$(state "$INACTIVE")"
+check "R3: stop on an inactive pane of the current window → done" "done" "$(state "$INACTIVE")"
 HIDDEN=$(new_pane main)
 hook "$HIDDEN" prompt
 hook "$HIDDEN" stop
-check "R3: stop in a window that isn't current → done" done "$(state "$HIDDEN")"
+check "R3: stop in a window that isn't current → done" "done" "$(state "$HIDDEN")"
 T new-session -d -s lonely
 LONELY=$(T display -p -t lonely: '#{pane_id}')
 hook "$LONELY" prompt
 hook "$LONELY" stop
-check "R3: stop in a session with no client → done" done "$(state "$LONELY")"
+check "R3: stop in a session with no client → done" "done" "$(state "$LONELY")"
 check "R3: seen prints nothing" "" "$(/bin/bash "$SCRIPT" seen 2>&1)"
 check "R3: a done pane that is viewed turns idle on seen" idle "$(state "$P")"
-check "R3: a done inactive pane stays done after seen" done "$(state "$INACTIVE")"
-check "R3: a done pane in a window that isn't current stays done after seen" done "$(state "$HIDDEN")"
-check "R3: a done pane in a session with no client stays done after seen" done "$(state "$LONELY")"
+check "R3: a done inactive pane stays done after seen" "done" "$(state "$INACTIVE")"
+check "R3: a done pane in a window that isn't current stays done after seen" "done" "$(state "$HIDDEN")"
+check "R3: a done pane in a session with no client stays done after seen" "done" "$(state "$LONELY")"
+
+echo "R1: session boundaries"
+P=$(new_pane main)
+hook "$P" prompt
+hook "$P" session-start
+check "R1: session-start after a turn clears the state" "" "$(state "$P")"
+hook "$P" needs
+hook "$P" session-end
+check "R1: session-end unsets every option" "||" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}|#{@agent_since}')"
+
+echo "early exit"
+P=$(new_pane main)
+hook "$P" prompt
+T set -p -t "$P" @agent_since 1
+T set -wu -t "$P" monitor-activity
+hook "$P" tool-done
+check "All: tool-done while working leaves @agent_since alone" 1 \
+    "$(T display -p -t "$P" '#{@agent_since}')"
+check "All: tool-done while working doesn't touch the window" "" \
+    "$(window_opt "$P" monitor-activity)"
+hook "$P" needs
+check "All: a state change records @agent_since" "$(date +%s)" \
+    "$(T display -p -t "$P" '#{@agent_since}')"
+
+echo "R13: activity monitoring"
+P=$(new_pane main)
+check "R13: a window without Claude keeps activity monitoring" "" "$(window_opt "$P" monitor-activity)"
+hook "$P" session-start
+check "R13: any hook → monitor-activity off" off "$(window_opt "$P" monitor-activity)"
+Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$Q" prompt
+hook "$Q" session-end
+check "R13: session-end with another Claude pane in the window → still off" off \
+    "$(window_opt "$P" monitor-activity)"
+hook "$P" session-end
+check "R13: session-end in the last Claude pane → unset" "" "$(window_opt "$P" monitor-activity)"
+
+echo "R6: border label"
+P=$(new_pane main)
+Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$P" needs
+check "R6: two-pane window with needs → pane-border-status top" top \
+    "$(window_opt "$P" pane-border-status)"
+hook "$P" tool-done
+check "R6: after tool-done → unset" "" "$(window_opt "$P" pane-border-status)"
+P=$(new_pane main)
+hook "$P" needs
+check "R6: single-pane window with needs → unset" "" "$(window_opt "$P" pane-border-status)"
+
+echo "R10: headless sessions"
+P=$(new_pane main)
+hook "$P" needs CLAUDE_CODE_ENTRYPOINT=sdk-cli
+check "R10: hook with CLAUDE_CODE_ENTRYPOINT=sdk-cli on a fresh pane changes nothing" "||" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}')|$(window_opt "$P" monitor-activity)"
+hook "$P" prompt
+hook "$P" needs CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_PID=1
+check "R10: hook with CLAUDE_CODE_ENTRYPOINT=sdk-cli leaves state and pid" "working|$$" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}')"
+
+echo "R14: outside tmux"
+P=$(new_pane main)
+hook "$P" prompt
+output=$(echo '{}' | env -u TMUX_PANE CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PID=1 \
+    /bin/bash "$SCRIPT" hook needs 2>&1)
+check "All: hook without TMUX_PANE is silent" "" "$output"
+check "R14: hook without TMUX_PANE → nothing changed" "working|$$" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}')"
+output=$(echo '{}' | env -u TMUX -u TMUX_PANE CLAUDE_CODE_ENTRYPOINT=cli \
+    /bin/bash "$SCRIPT" hook needs 2>&1)
+check "R14: hook with neither TMUX nor TMUX_PANE is silent" "" "$output"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"

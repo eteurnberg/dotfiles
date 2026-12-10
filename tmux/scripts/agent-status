@@ -51,7 +51,7 @@ refresh_clients() {
 mark_seen() {
     local pane state changed=1
     while IFS='|' read -r pane state; do
-        if [ "$state" = done ] && is_viewed "$pane"; then
+        if [ "$state" = "done" ] && is_viewed "$pane"; then
             set_state "$pane" idle
             changed=0
         fi
@@ -63,30 +63,61 @@ cmd_seen() {
     if mark_seen; then refresh_clients; fi
 }
 
+# sync_window <window>: activity monitoring off while any pane runs Claude;
+# the border label on while a multi-pane window has a needs pane.
+sync_window() {
+    local pid state panes=0 claude=0 needs=0 activity border
+    while IFS='|' read -r pid state; do
+        panes=$((panes + 1))
+        [ -n "$pid" ] && claude=1
+        [ "$state" = needs ] && needs=1
+    done < <(t list-panes -t "$1" -F '#{@agent_pid}|#{@agent_state}')
+
+    activity=(set -wu -t "$1" monitor-activity)
+    [ "$claude" = 1 ] && activity=(set -w -t "$1" monitor-activity off)
+    border=(set -wu -t "$1" pane-border-status)
+    [ "$panes" -gt 1 ] && [ "$needs" = 1 ] && border=(set -w -t "$1" pane-border-status top)
+    t "${activity[@]}" \; "${border[@]}"
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
-    local new_state cur_state cur_pid new_pid
+    local window cur_state cur_pid new_state new_pid
 
     [ -t 0 ] || cat >/dev/null
     [ -n "$pane" ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" = cli ] || return 0
 
-    IFS='|' read -r cur_state cur_pid < <(
-        t display -p -t "$pane" '#{@agent_state}|#{@agent_pid}'
+    IFS='|' read -r window cur_state cur_pid < <(
+        t display -p -t "$pane" '#{window_id}|#{@agent_state}|#{@agent_pid}'
     ) || return 0
     new_pid="${CLAUDE_PID:-$cur_pid}"
 
     case "$event" in
-        session-start) new_state= ;;
+        session-start) new_state='' ;;
         prompt | tool-done) new_state=working ;;
         needs) new_state=needs ;;
-        stop) if is_viewed "$pane"; then new_state=idle; else new_state=done; fi ;;
+        stop) if is_viewed "$pane"; then new_state=idle; else new_state="done"; fi ;;
+        session-end) new_state='' new_pid='' ;;
         *) return 0 ;;
     esac
 
-    if [ -n "$new_state" ]; then
-        set_state "$pane" "$new_state"
+    [ "$new_state" = "$cur_state" ] && [ "$new_pid" = "$cur_pid" ] && return 0
+
+    if [ "$new_state" != "$cur_state" ]; then
+        if [ -n "$new_state" ]; then
+            set_state "$pane" "$new_state"
+        else
+            t set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
+        fi
     fi
-    t set -p -t "$pane" @agent_pid "$new_pid"
+    if [ -n "$new_pid" ]; then
+        t set -p -t "$pane" @agent_pid "$new_pid"
+    else
+        t set -pu -t "$pane" @agent_pid
+    fi
+
+    sync_window "$window"
+    refresh_clients
 }
 
 main() {
