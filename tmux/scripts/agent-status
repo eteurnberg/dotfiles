@@ -10,6 +10,8 @@
 #   agent-status seen           mark viewed done panes idle
 #   agent-status sweep          repair stale state; print the attention counts
 #   agent-status list           panes needing attention, in jump order
+#   agent-status next <client> <current_pane>
+#                               go to the next entry in the list
 #   agent-status goto <pane> [<client>]
 #                               show <pane>; default: most recently active client
 #
@@ -160,6 +162,25 @@ cmd_goto() {
     cmd_seen
 }
 
+NOTHING_NEEDS_YOU='No Claude session needs you'
+
+# cmd_next <client> <current_pane>: goes to the list entry after
+# <current_pane>, wrapping round, or to the first if it isn't listed.
+cmd_next() {
+    local client="${1:-}" current="${2:-}" pane first='' target='' after=0
+    while read -r pane _; do
+        [ -z "$first" ] && first=$pane
+        if [ "$after" = 1 ] && [ -z "$target" ]; then target=$pane; fi
+        [ "$pane" = "$current" ] && after=1
+    done < <(cmd_list)
+    [ -n "$target" ] || target=$first
+    if [ -z "$target" ] || [ "$target" = "$current" ]; then
+        t display-message -c "$client" "$NOTHING_NEEDS_YOU"
+        return 0
+    fi
+    cmd_goto "$target" "$client"
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -209,6 +230,7 @@ main() {
         sweep) cmd_sweep ;;
         list) cmd_list ;;
         goto) cmd_goto "$@" ;;
+        next) cmd_next "$@" ;;
     esac
 }
 
