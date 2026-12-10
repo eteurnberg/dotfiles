@@ -98,15 +98,30 @@ unset_all() {
     t set -pu -t "$1" @agent_state \; set -pu -t "$1" @agent_since \; set -pu -t "$1" @agent_pid
 }
 
+# print_counts: "! N" needs and "✓ M" done panes, each only when non-zero.
+print_counts() {
+    local state needs=0 done=0 out=''
+    while read -r state; do
+        case "$state" in
+            needs) needs=$((needs + 1)) ;;
+            done) done=$((done + 1)) ;;
+        esac
+    done < <(t list-panes -a -F '#{@agent_state}')
+    [ "$needs" -gt 0 ] && out="#[fg=colour1]! $needs "
+    [ "$done" -gt 0 ] && out="$out#[fg=colour2]✓ $done "
+    printf '%s' "$out"
+}
+
 cmd_sweep() {
     local pane window pid state since border now windows=' '
     now=$(date +%s)
 
-    # The window-level border is only ever set by sync_window, and the global
-    # default is off, so an effective "top" marks a window to recheck.
     while IFS='|' read -r pane window pid state since border; do
-        [ -n "$pid" ] || [ "$border" = top ] || continue
-        case "$windows" in *" $window "*) ;; *) windows="$windows$window " ;; esac
+        # Windows are picked before their pids are cleared. Only sync_window
+        # sets the border and the global default is off, so "top" is its mark.
+        if [ -n "$pid" ] || [ "$border" = top ]; then
+            case "$windows" in *" $window "*) ;; *) windows="$windows$window " ;; esac
+        fi
         if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
             unset_all "$pane"
         elif [ "$state" = needs ] && [ $((now - ${since:-0})) -ge "$DIALOG_GRACE" ] &&
@@ -115,7 +130,9 @@ cmd_sweep() {
         fi
     done < <(t list-panes -a -F '#{pane_id}|#{window_id}|#{@agent_pid}|#{@agent_state}|#{@agent_since}|#{pane-border-status}')
 
+    mark_seen || true
     for window in $windows; do sync_window "$window"; done
+    print_counts
 }
 
 cmd_hook() {

@@ -269,6 +269,34 @@ aged "$P" 4
 sweep >/dev/null
 check "R6: needs, footer gone, sweep → border unset" "" "$(window_opt "$P" pane-border-status)"
 
+echo "R3: missed views"
+P=$(new_pane main)
+T select-window -t "$P"
+hook "$P" prompt
+T set -g @agent_test_unfocused on
+hook "$P" stop
+T set -gu @agent_test_unfocused
+sweep >/dev/null
+check "R3: a viewed done pane turns idle on sweep" idle "$(state "$P")"
+
+echo "R5: status counts"
+while read -r pane; do
+    T set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
+done < <(T list-panes -a -F '#{pane_id}')
+check "R5: sweep with no needs and no done prints nothing" "" "$(sweep)"
+A=$(new_pane main)
+B=$(new_pane main)
+hook "$A" needs
+hook "$B" needs
+check "R5: sweep with 2 needs" "#[fg=colour1]! 2 " "$(sweep)"
+C=$(new_pane main)
+hook "$C" prompt
+hook "$C" stop
+check "R5: sweep with 2 needs and 1 done" "#[fg=colour1]! 2 #[fg=colour2]✓ 1 " "$(sweep)"
+hook "$A" tool-done
+hook "$B" tool-done
+check "R5: sweep with 1 done" "#[fg=colour2]✓ 1 " "$(sweep)"
+
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
 else
