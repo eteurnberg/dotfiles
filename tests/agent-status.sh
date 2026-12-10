@@ -53,6 +53,14 @@ window_opt() { T show -wv -t "$1" "$2"; }
 # new_pane <session>: a fresh single-pane window; prints its pane id.
 new_pane() { T new-window -d -P -F '#{pane_id}' -t "$1:"; }
 
+# clear_states: no pane has a state, so lists and counts start empty.
+clear_states() {
+    local pane
+    while read -r pane; do
+        T set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
+    done < <(T list-panes -a -F '#{pane_id}')
+}
+
 # aged <pane> <seconds>: backdates @agent_since instead of sleeping.
 aged() { T set -p -t "$1" @agent_since "$(($(date +%s) - $2))"; }
 
@@ -91,11 +99,28 @@ echo "no client attached"
 P=$(new_pane main)
 hook "$P" prompt
 check "R1: prompt with no client attached → working" working "$(state "$P")"
+check "R9: goto with no client attached does nothing, without error" "|0" \
+    "$(/bin/bash "$SCRIPT" goto "$P" 2>&1)|$?"
 
 mkfifo "$WORK/control"
-T -C attach -t main <"$WORK/control" >/dev/null 2>&1 &
+T -C attach -t main <"$WORK/control" >"$WORK/control.out" 2>&1 &
 exec 3>"$WORK/control"
 until [ -n "$(T list-clients -F x)" ]; do sleep 0.05; done
+CLIENT=$(T list-clients -F '#{client_name}')
+# client_pane / client_session <client>: what that client shows.
+client_pane() { T list-clients -f "#{==:#{client_name},$1}" -F '#{pane_id}'; }
+client_session() { T list-clients -f "#{==:#{client_name},$1}" -F '#{session_name}'; }
+# nothing_messages: how many "No Claude session needs you" messages the
+# control client has been shown; waits briefly for one more than $1.
+nothing_messages() {
+    local n tries=0
+    while n=$(grep -c '^%message No Claude session needs you$' "$WORK/control.out")
+        [ "$n" -le "${1:-0}" ] && [ "$tries" -lt 40 ]; do
+        sleep 0.05
+        tries=$((tries + 1))
+    done
+    echo "$n"
+}
 
 echo "R1: states"
 P=$(new_pane main)
@@ -166,6 +191,15 @@ until [ "$(state "$Q")" = idle ] || [ "$tries" -ge 100 ]; do
 done
 check "R3: done pane becomes idle after only select-window and select-pane from the control client" \
     idle "$(state "$Q")"
+
+echo "R3: goto"
+P=$(new_pane main)
+hook "$P" prompt
+hook "$P" stop
+check "R3: setup: a done pane in a window that isn't current" "done" "$(state "$P")"
+check "R3: goto prints nothing" "" "$(/bin/bash "$SCRIPT" goto "$P" "$CLIENT" 2>&1)"
+check "R3: done pane, then goto to it → the client shows it" "$P" "$(client_pane "$CLIENT")"
+check "R3: done pane, then goto to it → idle" idle "$(state "$P")"
 
 echo "R1: session boundaries"
 P=$(new_pane main)
@@ -304,9 +338,7 @@ sweep >/dev/null
 check "R3: a viewed done pane turns idle on sweep" idle "$(state "$P")"
 
 echo "R5: status counts"
-while read -r pane; do
-    T set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
-done < <(T list-panes -a -F '#{pane_id}')
+clear_states
 check "R5: sweep with no needs and no done prints nothing" "" "$(sweep)"
 A=$(new_pane main)
 B=$(new_pane main)
@@ -340,6 +372,125 @@ for mouse in off on; do
         "$(T display -p -t "$Q" '#{E:pane-border-format}')"
 done
 T set -gu mouse
+
+echo "R7: attention list"
+clear_states
+C=$(T new-window -d -P -F '#{pane_id}' -t main: -n wc)
+A=$(T new-window -d -P -F '#{pane_id}' -t main: -n wa)
+B=$(T new-window -d -P -F '#{pane_id}' -t main: -n wb)
+hook "$C" prompt
+hook "$C" stop
+hook "$A" needs
+hook "$B" needs
+aged "$C" 30
+aged "$A" 20
+aged "$B" 10
+check "R7: list with A, B needs (A older) and C done → A, B, C" \
+    "$A needs main:wa|$B needs main:wb|$C done main:wc" \
+    "$(/bin/bash "$SCRIPT" list | paste -sd '|' -)"
+T set -p -t "$B" @agent_since "$(T display -p -t "$A" '#{@agent_since}')"
+check "R7: list breaks a tie on the numeric pane id" "$A|$B" \
+    "$(/bin/bash "$SCRIPT" list | head -2 | cut -d' ' -f1 | paste -sd '|' -)"
+
+echo "R7: next"
+# next_from <pane>: presses prefix + a with <pane> current; prints the pane
+# the client shows afterwards.
+next_from() {
+    /bin/bash "$SCRIPT" next "$CLIENT" "$1"
+    client_pane "$CLIENT"
+}
+P=$(new_pane main)
+visits=$(next_from "$P")
+visits="$visits $(next_from "$visits")"
+visits="$visits $(next_from "${visits##* }")"
+check "R7: repeated next from a non-listed pane visits A, B, C" "$A $B $C" "$visits"
+check "R7: setup: visiting the done pane C made it idle" idle "$(state "$C")"
+check "R7: next from C once it is idle → back to A" "$A" "$(next_from "$C")"
+clear_states
+hook "$A" needs
+/bin/bash "$SCRIPT" goto "$A" "$CLIENT"
+shown=$(nothing_messages)
+check "R7: next from the only listed pane → pane unchanged" "$A" "$(next_from "$A")"
+check "R7: next from the only listed pane shows the message" $((shown + 1)) "$(nothing_messages "$shown")"
+clear_states
+check "R7: next with an empty list → pane unchanged, nothing printed (/bin/bash)" "$A" "$(next_from "$A" 2>&1)"
+check "R7: next with an empty list shows the message" $((shown + 2)) "$(nothing_messages $((shown + 1)))"
+T new-session -d -s elsewhere
+X=$(new_pane elsewhere)
+hook "$X" needs
+check "R7: next to a pane in another session → the client switches session" "elsewhere|$X" \
+    "$(next_from "$A" >/dev/null; client_session "$CLIENT")|$(client_pane "$CLIENT")"
+
+echo "R8: picker"
+clear_states
+hook "$A" needs
+T rename-window -t "$C" "a#b'c"
+hook "$C" prompt
+hook "$C" stop
+aged "$C" 30
+aged "$A" 20
+menu=$(AGENT_STATUS_DRY_RUN=1 /bin/bash "$SCRIPT" menu "$CLIENT" 2>&1)
+# The dry run prints the command line shell-quoted; eval splits it into argv.
+eval "set -- $menu"
+check "R8: dry-run menu has one item (label, key, command) per list entry" 9 "$#"
+# Padding keeps the checks below from tripping set -u when items are missing.
+set -- "$@" "" "" "" "" "" "" "" "" ""
+check "R8: dry-run menu targets the client" "display-menu -c $CLIENT" "$1 $2 $3"
+check "R8: needs item → label ! session:window, goto command" \
+    "! main:wa||run-shell -b '\"$SCRIPT\" goto $A $CLIENT'" "$4|$5|$6"
+check "R8: done item → label ✓ session:window with # escaped, goto command" \
+    "✓ main:a##b'c||run-shell -b '\"$SCRIPT\" goto $C $CLIENT'" "$7|$8|$9"
+check "R8: a window named a#b'c gives a label that shows the name literally" \
+    "✓ main:a#b'c" "$(T display -p "$7")"
+for item in "$6" "$9"; do
+    printf '%s\n' "$item" >"$WORK/item.conf"
+    check "R8: item command parses on the server: $item" 0 \
+        "$(T source-file -n "$WORK/item.conf" 2>&1; echo $?)"
+done
+T source-file "$WORK/item.conf"
+tries=0
+until [ "$(client_pane "$CLIENT")" = "$C" ] || [ "$tries" -ge 100 ]; do
+    sleep 0.05
+    tries=$((tries + 1))
+done
+check "R8: running the done item's command shows that pane" "$C" "$(client_pane "$CLIENT")"
+clear_states
+check "R8: dry-run menu with an empty list prints nothing" "" \
+    "$(AGENT_STATUS_DRY_RUN=1 /bin/bash "$SCRIPT" menu "$CLIENT" 2>&1)"
+check "R8: menu with an empty list shows the message" $((shown + 3)) "$(nothing_messages $((shown + 2)))"
+
+echo "R8: keys"
+check "R7: list-keys -T prefix a shows next" \
+    'bind-key  -T prefix a run-shell -b "#{@agent_status} next \"#{client_name}\" \"#{pane_id}\""' \
+    "$(T list-keys -T prefix a 2>&1)"
+check "R8: list-keys -T prefix A shows menu" \
+    'bind-key  -T prefix A run-shell -b "#{@agent_status} menu \"#{client_name}\""' \
+    "$(T list-keys -T prefix A 2>&1)"
+check "R8: the keys carry their notes" \
+    "C-b a Next Claude session needing me|C-b A Pick a Claude session needing me" \
+    "$(T list-keys -N -T prefix a 2>&1)|$(T list-keys -N -T prefix A 2>&1)"
+
+echo "R9: goto without a client"
+# client_activity has 1 s resolution and only key input moves it, so the
+# second client attaches and the keys are sent a second apart.
+T new-session -d -s second
+mkfifo "$WORK/control2"
+T -C attach -t second <"$WORK/control2" >/dev/null 2>&1 &
+exec 4>"$WORK/control2"
+until [ "$(T list-clients -F x | wc -l)" -eq 2 ]; do sleep 0.05; done
+CLIENT2=$(T list-clients -t second -F '#{client_name}')
+T new-session -d -s target
+P=$(new_pane target)
+for case in "$CLIENT $CLIENT2 second" "$CLIENT2 $CLIENT main"; do
+    read -r recent other other_session <<<"$case"
+    T switch-client -c "$CLIENT" -t main \; switch-client -c "$CLIENT2" -t second
+    sleep 1.1
+    T send-keys -K -c "$recent" F12
+    /bin/bash "$SCRIPT" goto "$P"
+    check "R9: goto <pane> without a client moves only the most recently active client" \
+        "$P|$other_session" \
+        "$(client_pane "$recent")|$(client_session "$other")"
+done
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"

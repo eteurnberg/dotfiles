@@ -9,12 +9,19 @@
 #   agent-status hook <event>   from Claude Code hooks; prints nothing
 #   agent-status seen           mark viewed done panes idle
 #   agent-status sweep          repair stale state; print the attention counts
+#   agent-status list           panes needing attention, in jump order
+#   agent-status next <client> <current_pane>
+#                               go to the next entry in the list
+#   agent-status menu <client>  pick an entry of the list from a menu
+#   agent-status goto <pane> [<client>]
+#                               show <pane>; default: most recently active client
 #
 # Runs against whichever server $TMUX names, else the default one. Every
 # subcommand exits 0. Written for bash 3.2.
 #
 # Test-only: the global option @agent_test_unfocused on makes every client
-# count as unfocused.
+# count as unfocused. AGENT_STATUS_DRY_RUN=1 makes menu print its
+# display-menu command line, shell-quoted, instead of running it.
 
 set -u
 
@@ -135,6 +142,66 @@ cmd_sweep() {
     print_counts
 }
 
+# cmd_list: "<pane> <state> <session>:<window>" for needs panes, then done
+# panes, each oldest first; ties break on the numeric pane id.
+cmd_list() {
+    t list-panes -a -F '#{@agent_state}|#{@agent_since}|#{s/%//:pane_id}|#{session_name}:#{window_name}' |
+        sed -n 's/^needs|/0|needs|/p; s/^done|/1|done|/p' |
+        sort -t'|' -k1,1n -k3,3n -k4,4n |
+        while IFS='|' read -r _ state _ pane name; do
+            printf '%%%s %s %s\n' "$pane" "$state" "$name"
+        done
+}
+
+# cmd_goto <pane> [<client>]: shows <pane> on <client>, by default the most
+# recently active one, and marks it seen.
+cmd_goto() {
+    local pane="${1:-}" client="${2:-}"
+    [ -n "$client" ] ||
+        client=$(t list-clients -F '#{client_activity} #{client_name}' | sort -n | tail -n 1 | cut -d' ' -f2-)
+    [ -n "$pane" ] && [ -n "$client" ] || return 0
+    t switch-client -c "$client" -t "$pane" \; select-window -t "$pane" \; select-pane -t "$pane"
+    cmd_seen
+}
+
+NOTHING_NEEDS_YOU='No Claude session needs you'
+
+# cmd_next <client> <current_pane>: goes to the list entry after
+# <current_pane>, wrapping round, or to the first if it isn't listed.
+cmd_next() {
+    local client="${1:-}" current="${2:-}" pane first='' target='' after=0
+    while read -r pane _; do
+        [ -z "$first" ] && first=$pane
+        if [ "$after" = 1 ] && [ -z "$target" ]; then target=$pane; fi
+        [ "$pane" = "$current" ] && after=1
+    done < <(cmd_list)
+    [ -n "$target" ] || target=$first
+    if [ -z "$target" ] || [ "$target" = "$current" ]; then
+        t display-message -c "$client" "$NOTHING_NEEDS_YOU"
+        return 0
+    fi
+    cmd_goto "$target" "$client"
+}
+
+# cmd_menu <client>: a menu of the list; each item runs goto. Labels are
+# formats, so # is doubled. Names never enter the item commands.
+cmd_menu() {
+    local client="${1:-}" pane state name mark args=()
+    while read -r pane state name; do
+        mark='✓'
+        [ "$state" = needs ] && mark='!'
+        args+=("$mark ${name//#/##}" '' "run-shell -b '\"$0\" goto $pane $client'")
+    done < <(cmd_list)
+    if [ "${#args[@]}" -eq 0 ]; then
+        t display-message -c "$client" "$NOTHING_NEEDS_YOU"
+    elif [ "${AGENT_STATUS_DRY_RUN:-}" = 1 ]; then
+        printf '%q ' display-menu -c "$client" "${args[@]}"
+        echo
+    else
+        t display-menu -c "$client" "${args[@]}"
+    fi
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -182,6 +249,10 @@ main() {
         hook) cmd_hook "$@" >/dev/null 2>&1 ;;
         seen) cmd_seen ;;
         sweep) cmd_sweep ;;
+        list) cmd_list ;;
+        goto) cmd_goto "$@" ;;
+        next) cmd_next "$@" ;;
+        menu) cmd_menu "$@" ;;
     esac
 }
 

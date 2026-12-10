@@ -76,3 +76,20 @@ Learnings:
 
 Follow-ups:
 - Every worktree runs tests/agent-status.sh on the same socket name (agent-status-test), so parallel pipeline runs can kill each other's server. This was flagged in 02 and is still open.
+
+## 04-navigation: prefix+a cycles to and prefix+A picks the Claude sessions needing attention, across tmux sessions (2026-12-10)
+
+Added list, next, menu and goto to tmux/scripts/agent-status and bound prefix+a / prefix+A in tmux/agent-status.conf. Test-first in six commits (49b7a20..94bd45f): R3 goto→idle; R7 list order, tie-break, next cycling A,B,C→A, only-listed and empty list leave the pane unchanged and show 'No Claude session needs you' (checked via the control client's %message output), switching session across tmux sessions; R8 dry-run menu items/labels/goto commands, a#b'c label renders literally, each item command parses via source-file -n, running an item moves the client, empty-list menu, list-keys for a and A with notes; R9 goto with no client is a silent no-op, and without a client arg picks the most recently active of two clients. All acceptance commands pass; the suite passed 6 consecutive runs. Note: commit 1acfbd1 had a failing R9 check (fixed forward in 0a157e0).
+
+Learnings:
+- tmux 3.8: `display -p -c <client> FMT` does NOT scope formats to that client's session; use `list-clients -f "#{==:#{client_name},X}" -F ...` (helpers client_pane / client_session in tests/agent-status.sh).
+- client_activity has 1 s resolution and control-mode commands don't update it; `send-keys -K -c <client> F12` does. Space bumps >1 s apart.
+- The harness control client's output now goes to $WORK/control.out; display-message to it appears as `%message <text>` lines (helper nothing_messages counts them).
+- menu's AGENT_STATUS_DRY_RUN output is the display-menu argv printed with printf %q; tests split it with `eval "set -- $menu"`.
+- tests/agent-status.sh has clear_states (unsets every pane's state), CLIENT (the control client's name), and a second control client CLIENT2 on fd 4 attached in the R9 section at the end.
+- Gate commits on the test output (`tail -1 | grep 'all passed'`), not only on shellcheck: the script exits 1 but a pipeline to grep hides it.
+
+Follow-ups:
+- Concurrent runs of tests/agent-status.sh share the socket name agent-status-test and can kill each other's server (open since 02).
+- No test presses prefix+a itself (e.g. `send-keys -K -c <client> C-b a`) to cover run-shell's #{client_name}/#{pane_id} expansion end to end.
+- The menu item's script path is double-quoted inside tmux single quotes; a path containing a quote or # would break it. The installed path is safe.
