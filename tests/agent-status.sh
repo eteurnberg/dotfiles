@@ -143,9 +143,13 @@ check "All: tool-done while working leaves @agent_since alone" 1 \
     "$(T display -p -t "$P" '#{@agent_since}')"
 check "All: tool-done while working doesn't touch the window" "" \
     "$(window_opt "$P" monitor-activity)"
+before=$(date +%s)
 hook "$P" needs
-check "All: a state change records @agent_since" "$(date +%s)" \
-    "$(T display -p -t "$P" '#{@agent_since}')"
+after=$(date +%s)
+since=$(T display -p -t "$P" '#{@agent_since}')
+got=$since
+[ "$since" -ge "$before" ] && [ "$since" -le "$after" ] && got="$before..$after"
+check "All: a state change records @agent_since" "$before..$after" "$got"
 
 echo "R13: activity monitoring"
 P=$(new_pane main)
@@ -193,6 +197,9 @@ check "R14: hook without TMUX_PANE → nothing changed" "working|$$" \
 output=$(echo '{}' | env -u TMUX -u TMUX_PANE CLAUDE_CODE_ENTRYPOINT=cli \
     /bin/bash "$SCRIPT" hook needs 2>&1)
 check "R14: hook with neither TMUX nor TMUX_PANE is silent" "" "$output"
+hook %999 needs
+check "All: hook on a pane that doesn't exist changes nothing" "working|$$" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}')"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
