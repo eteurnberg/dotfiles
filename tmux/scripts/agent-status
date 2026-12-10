@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+#
+# Claude Code session state per tmux pane, kept in pane options:
+#   @agent_pid    PID of the interactive claude process in the pane
+#   @agent_state  working | needs | done | idle (unset: no state)
+#   @agent_since  epoch seconds when @agent_state last changed
+#
+# Usage:
+#   agent-status hook <event>   from Claude Code hooks; prints nothing
+#   agent-status seen           mark viewed done panes idle
+#
+# Runs against whichever server $TMUX names, else the default one. Every
+# subcommand exits 0. Written for bash 3.2.
+#
+# Test-only: the global option @agent_test_unfocused on makes every client
+# count as unfocused.
+
+set -u
+
+# The notification's click action runs this with a minimal environment.
+PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+t() { tmux "$@" 2>/dev/null; }
+
+# is_viewed <pane>: the active pane of its session's current window, with a
+# focused client attached to that session.
+is_viewed() {
+    local active session unfocused flags
+    IFS='|' read -r active session unfocused < <(
+        t display -p -t "$1" '#{pane_active}#{window_active}|#{session_id}|#{@agent_test_unfocused}'
+    ) || return 1
+    [ "$active" = 11 ] && [ "$unfocused" != on ] || return 1
+    while read -r flags; do
+        case ",$flags," in *,focused,*) return 0 ;; esac
+    done < <(t list-clients -t "$session" -F '#{client_flags}')
+    return 1
+}
+
+set_state() {
+    t set -p -t "$1" @agent_state "$2" \; set -p -t "$1" @agent_since "$(date +%s)"
+}
+
+refresh_clients() {
+    local client
+    while read -r client; do
+        t refresh-client -S -t "$client"
+    done < <(t list-clients -F '#{client_name}')
+}
+
+# mark_seen: turns every viewed done pane idle. Fails when nothing changed.
+mark_seen() {
+    local pane state changed=1
+    while IFS='|' read -r pane state; do
+        if [ "$state" = "done" ] && is_viewed "$pane"; then
+            set_state "$pane" idle
+            changed=0
+        fi
+    done < <(t list-panes -a -F '#{pane_id}|#{@agent_state}')
+    return "$changed"
+}
+
+cmd_seen() {
+    if mark_seen; then refresh_clients; fi
+}
+
+# sync_window <window>: activity monitoring off while any pane runs Claude;
+# the border label on while a multi-pane window has a needs pane.
+sync_window() {
+    local pid state panes=0 claude=0 needs=0 activity border
+    while IFS='|' read -r pid state; do
+        panes=$((panes + 1))
+        [ -n "$pid" ] && claude=1
+        [ "$state" = needs ] && needs=1
+    done < <(t list-panes -t "$1" -F '#{@agent_pid}|#{@agent_state}')
+
+    activity=(set -wu -t "$1" monitor-activity)
+    [ "$claude" = 1 ] && activity=(set -w -t "$1" monitor-activity off)
+    border=(set -wu -t "$1" pane-border-status)
+    [ "$panes" -gt 1 ] && [ "$needs" = 1 ] && border=(set -w -t "$1" pane-border-status top)
+    t "${activity[@]}" \; "${border[@]}"
+}
+
+cmd_hook() {
+    local event="${1:-}" pane="${TMUX_PANE:-}"
+    local window cur_state cur_pid new_state new_pid
+
+    [ -t 0 ] || cat >/dev/null
+    [ -n "$pane" ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" = cli ] || return 0
+
+    IFS='|' read -r window cur_state cur_pid < <(
+        t display -p -t "$pane" '#{window_id}|#{@agent_state}|#{@agent_pid}'
+    ) || return 0
+    new_pid="${CLAUDE_PID:-$cur_pid}"
+
+    case "$event" in
+        session-start) new_state='' ;;
+        prompt | tool-done) new_state=working ;;
+        needs) new_state=needs ;;
+        stop) if is_viewed "$pane"; then new_state=idle; else new_state="done"; fi ;;
+        session-end) new_state='' new_pid='' ;;
+        *) return 0 ;;
+    esac
+
+    [ "$new_state" = "$cur_state" ] && [ "$new_pid" = "$cur_pid" ] && return 0
+
+    if [ "$new_state" != "$cur_state" ]; then
+        if [ -n "$new_state" ]; then
+            set_state "$pane" "$new_state"
+        else
+            t set -pu -t "$pane" @agent_state \; set -pu -t "$pane" @agent_since
+        fi
+    fi
+    if [ -n "$new_pid" ]; then
+        t set -p -t "$pane" @agent_pid "$new_pid"
+    else
+        t set -pu -t "$pane" @agent_pid
+    fi
+
+    sync_window "$window"
+    refresh_clients
+}
+
+main() {
+    local cmd="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        hook) cmd_hook "$@" >/dev/null 2>&1 ;;
+        seen) cmd_seen ;;
+    esac
+}
+
+main "$@"
+exit 0
