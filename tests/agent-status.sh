@@ -396,6 +396,9 @@ marked_window() {
 }
 NEEDS=' #[fg=colour1]!'
 DONE=' #[fg=colour2]✓'
+# The theme's Powerline separators, U+E0B0 and U+E0B1.
+ARROW=$'\xee\x82\xb0'
+THIN=$'\xee\x82\xb1'
 for case in "needs|needs|$NEEDS" "two-needs|needs needs|$NEEDS" "done|done|$DONE" \
     "both|needs done working|$NEEDS$DONE" "neither|working idle -|"; do
     IFS='|' read -r name states marker <<<"$case"
@@ -403,10 +406,10 @@ for case in "needs|needs|$NEEDS" "two-needs|needs needs|$NEEDS" "done|done|$DONE
     W=$(marked_window "$name" $states)
     I=$(T display -p -t "$W" '#{window_index}')
     check "R4: window-status-format, $name" \
-        "#[fg=colour10,bg=colour0] $I #[fg=colour10,bg=colour0] $name$marker#[fg=colour10,bg=colour0] " \
+        "#[fg=colour10,bg=colour0] $I $THIN#[fg=colour10,bg=colour0] $name$marker#[fg=colour10,bg=colour0] " \
         "$(T display -p -t "$W" '#{E:window-status-format}')"
     check "R4: window-status-current-format, $name" \
-        "#[fg=colour0,bg=colour11,nobold,nounderscore,noitalics]#[fg=colour7,bg=colour11] $I #[fg=colour7,bg=colour11] $name$marker#[fg=colour7,bg=colour11] #[fg=colour11,bg=colour0,nobold,nounderscore,noitalics]" \
+        "#[fg=colour0,bg=colour11,nobold,nounderscore,noitalics]$ARROW#[fg=colour7,bg=colour11] $I $THIN#[fg=colour7,bg=colour11] $name$marker#[fg=colour7,bg=colour11] #[fg=colour11,bg=colour0,nobold,nounderscore,noitalics]$ARROW" \
         "$(T display -p -t "$W" '#{E:window-status-current-format}')"
 done
 
