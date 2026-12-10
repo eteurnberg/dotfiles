@@ -167,7 +167,7 @@ only, never on save.
 
 ## tmux
 
-Config lives at `~/.config/tmux/tmux.conf` and needs tmux 3.5 or newer.
+Config lives at `~/.config/tmux/tmux.conf` and needs tmux 3.8 or newer.
 Prefix is `C-q`. Plugins are managed by tpm and installed by `./install.sh`.
 
 | Key | Does |
@@ -180,6 +180,8 @@ Prefix is `C-q`. Plugins are managed by tpm and installed by `./install.sh`.
 | `prefix + Escape` | copy mode (`v` select, `C-v` rectangle, `y` copy, `Escape` exit) |
 | `prefix + g` | lazygit in a popup |
 | `prefix + N` | new window from a layout template |
+| `prefix + a` | jump to the next Claude session needing you |
+| `prefix + A` | pick a Claude session needing you from a menu |
 | `prefix + ?` | list every binding, with descriptions |
 
 Copying in copy mode puts the text on the system clipboard, over SSH too.
@@ -187,6 +189,15 @@ Copying in copy mode puts the text on the system clipboard, over SSH too.
 
 Sessions are saved by tmux-resurrect and restored by tmux-continuum, both on
 tmux start and after a reboot.
+
+Claude Code sessions report their state to tmux
+(`tmux/agent-status.conf` and `tmux/scripts/agent-status`). A window shows a
+red `!` when a session in it needs you (a permission or question dialog) and
+a green `✓` when one has finished a turn you haven't looked at yet. The
+status line counts both across all sessions, and a pane needing you gets a
+"needs input" border label in multi-pane windows. The Claude Code side, the
+hooks and the notification click, is wired in pitstop. Run the tests with
+`./tests/agent-status.sh`; they use a private tmux server, never yours.
 
 ## Claude Code
 

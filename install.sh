@@ -357,6 +357,8 @@ step_symlinks() {
     mkdir -p "${HOME}/.config/tmux"
     link_dotfile "$DOTFILES_DIRECTORY/tmux.conf" "${HOME}/.config/tmux/tmux.conf"
     link_dotfile "$DOTFILES_DIRECTORY/tmux/layouts" "${HOME}/.config/tmux/layouts"
+    link_dotfile "$DOTFILES_DIRECTORY/tmux/scripts" "${HOME}/.config/tmux/scripts"
+    link_dotfile "$DOTFILES_DIRECTORY/tmux/agent-status.conf" "${HOME}/.config/tmux/agent-status.conf"
 
     # zsh reads these from $ZDOTDIR, which ~/.zshenv sets. .zshenv is linked
     # here as well because nested shells inherit ZDOTDIR and look for it here.
