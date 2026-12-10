@@ -459,6 +459,17 @@ check "R8: dry-run menu with an empty list prints nothing" "" \
     "$(AGENT_STATUS_DRY_RUN=1 /bin/bash "$SCRIPT" menu "$CLIENT" 2>&1)"
 check "R8: menu with an empty list shows the message" $((shown + 3)) "$(nothing_messages $((shown + 2)))"
 
+echo "R8: keys"
+check "R7: list-keys -T prefix a shows next" \
+    'bind-key  -T prefix a run-shell -b "#{@agent_status} next \"#{client_name}\" \"#{pane_id}\""' \
+    "$(T list-keys -T prefix a 2>&1)"
+check "R8: list-keys -T prefix A shows menu" \
+    'bind-key  -T prefix A run-shell -b "#{@agent_status} menu \"#{client_name}\""' \
+    "$(T list-keys -T prefix A 2>&1)"
+check "R8: the keys carry their notes" \
+    "C-b a Next Claude session needing me|C-b A Pick a Claude session needing me" \
+    "$(T list-keys -N -T prefix a 2>&1)|$(T list-keys -N -T prefix A 2>&1)"
+
 echo "R9: goto without a client"
 # client_activity has 1 s resolution and only key input moves it, so the
 # second client attaches and the keys are sent a second apart.
