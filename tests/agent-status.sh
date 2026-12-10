@@ -99,11 +99,15 @@ echo "no client attached"
 P=$(new_pane main)
 hook "$P" prompt
 check "R1: prompt with no client attached → working" working "$(state "$P")"
+check "R9: goto with no client attached does nothing, without error" "|0" \
+    "$(/bin/bash "$SCRIPT" goto "$P" 2>&1)|$?"
 
 mkfifo "$WORK/control"
 T -C attach -t main <"$WORK/control" >/dev/null 2>&1 &
 exec 3>"$WORK/control"
 until [ -n "$(T list-clients -F x)" ]; do sleep 0.05; done
+CLIENT=$(T list-clients -F '#{client_name}')
+client_pane() { T display -p -c "$1" '#{pane_id}'; }
 
 echo "R1: states"
 P=$(new_pane main)
@@ -174,6 +178,15 @@ until [ "$(state "$Q")" = idle ] || [ "$tries" -ge 100 ]; do
 done
 check "R3: done pane becomes idle after only select-window and select-pane from the control client" \
     idle "$(state "$Q")"
+
+echo "R3: goto"
+P=$(new_pane main)
+hook "$P" prompt
+hook "$P" stop
+check "R3: setup: a done pane in a window that isn't current" "done" "$(state "$P")"
+check "R3: goto prints nothing" "" "$(/bin/bash "$SCRIPT" goto "$P" "$CLIENT" 2>&1)"
+check "R3: done pane, then goto to it → the client shows it" "$P" "$(client_pane "$CLIENT")"
+check "R3: done pane, then goto to it → idle" idle "$(state "$P")"
 
 echo "R1: session boundaries"
 P=$(new_pane main)
@@ -365,6 +378,28 @@ check "R7: list with A, B needs (A older) and C done → A, B, C" \
 T set -p -t "$B" @agent_since "$(T display -p -t "$A" '#{@agent_since}')"
 check "R7: list breaks a tie on the numeric pane id" "$A|$B" \
     "$(/bin/bash "$SCRIPT" list | head -2 | cut -d' ' -f1 | paste -sd '|' -)"
+
+echo "R9: goto without a client"
+# client_activity has 1 s resolution and only key input moves it, so the
+# second client attaches and the keys are sent a second apart.
+T new-session -d -s second
+mkfifo "$WORK/control2"
+T -C attach -t second <"$WORK/control2" >/dev/null 2>&1 &
+exec 4>"$WORK/control2"
+until [ "$(T list-clients -F x | wc -l)" -eq 2 ]; do sleep 0.05; done
+CLIENT2=$(T list-clients -t second -F '#{client_name}')
+T new-session -d -s target
+P=$(new_pane target)
+for case in "$CLIENT $CLIENT2 second" "$CLIENT2 $CLIENT main"; do
+    read -r recent other other_session <<<"$case"
+    T switch-client -c "$CLIENT" -t main \; switch-client -c "$CLIENT2" -t second
+    sleep 1.1
+    T send-keys -K -c "$recent" F12
+    /bin/bash "$SCRIPT" goto "$P"
+    check "R9: goto <pane> without a client moves only the most recently active client" \
+        "$P|$other_session" \
+        "$(client_pane "$recent")|$(T display -p -c "$other" '#{session_name}')"
+done
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"

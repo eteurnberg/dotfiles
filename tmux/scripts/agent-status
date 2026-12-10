@@ -10,6 +10,8 @@
 #   agent-status seen           mark viewed done panes idle
 #   agent-status sweep          repair stale state; print the attention counts
 #   agent-status list           panes needing attention, in jump order
+#   agent-status goto <pane> [<client>]
+#                               show <pane>; default: most recently active client
 #
 # Runs against whichever server $TMUX names, else the default one. Every
 # subcommand exits 0. Written for bash 3.2.
@@ -147,6 +149,17 @@ cmd_list() {
         done
 }
 
+# cmd_goto <pane> [<client>]: shows <pane> on <client>, by default the most
+# recently active one, and marks it seen.
+cmd_goto() {
+    local pane="${1:-}" client="${2:-}"
+    [ -n "$client" ] ||
+        client=$(t list-clients -F '#{client_activity} #{client_name}' | sort -n | tail -n 1 | cut -d' ' -f2-)
+    [ -n "$pane" ] && [ -n "$client" ] || return 0
+    t switch-client -c "$client" -t "$pane" \; select-window -t "$pane" \; select-pane -t "$pane"
+    cmd_seen
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -195,6 +208,7 @@ main() {
         seen) cmd_seen ;;
         sweep) cmd_sweep ;;
         list) cmd_list ;;
+        goto) cmd_goto "$@" ;;
     esac
 }
 
