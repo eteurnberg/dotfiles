@@ -1,0 +1,17 @@
+{
+  "id": "03-conf",
+  "title": "tmux/agent-status.conf renders markers, border label and counts and marks panes viewed on selection",
+  "description": "Create tmux/agent-status.conf per spec.md 'tmux/agent-status.conf', except the two key bindings (task 04): header comment saying only a full tmux.conf reload is supported, @agent_status script path, @agent_window_marker (matching on concatenated pane states with #{m:...#{P:...}}), pane-border-format with tmux 3.8's default copied verbatim, the two-step status-right recipe (@agent_theme_status_right then the #() prefix), and the five set-hook -g viewed hooks running '#{@agent_status} seen'. Nothing sources it yet; tmux.conf is untouched.\n\nUpdate the harness to source tmux/agent-status.conf into the private server and then set @agent_status to the repo's script (spec 'Testing'). Add, test-first: R3 'done pane becomes idle after only select-window and select-pane from the control client', R5 'show -gv status-right holds the sweep call followed by the theme value' (set a sample theme status-right before sourcing), R6 render of pane-border-format for a needs pane ('needs input') and a working pane (default format).",
+  "acceptance": [
+    "/bin/bash tests/agent-status.sh",
+    "shellcheck tmux/scripts/agent-status tests/agent-status.sh",
+    "grep -q 'R3:' tests/agent-status.sh",
+    "grep -q 'R5:' tests/agent-status.sh",
+    "grep -q 'R6:' tests/agent-status.sh",
+    "test -f tmux/agent-status.conf"
+  ],
+  "dependsOn": [
+    "02-sweep"
+  ],
+  "priority": 3
+}

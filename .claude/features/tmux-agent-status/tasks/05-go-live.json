@@ -1,0 +1,19 @@
+{
+  "id": "05-go-live",
+  "title": "tmux loads agent status: install links it, tmux.conf sources it and shows the window marker, README documents it",
+  "description": "Per spec.md 'install.sh' and 'tmux.conf and README.md': in install.sh step_symlinks, link tmux/scripts to ~/.config/tmux/scripts and tmux/agent-status.conf to ~/.config/tmux/agent-status.conf next to the tmux/layouts link. In tmux.conf, add 'source-file -q ~/.config/tmux/agent-status.conf' after the theme section and before the keybinds; add #{E:@agent_window_marker} directly after #W in window-status-format and window-status-current-format, restoring #[fg=colour10,bg=colour0] and #[fg=colour7,bg=colour11] respectively; raise the header's minimum version to 3.8 (approved breaking change). In README.md's tmux section: minimum 3.8, the two keys in the table, and a short paragraph on markers and counts, that the Claude Code side is wired in pitstop, and how to run tests/agent-status.sh. Do not mention the test-only controls. Do not run install.sh or reload the user's tmux.\n\nExtend the harness to apply tmux.conf's two window-format lines (taken with grep) after sourcing the conf, and add R4 render cases test-first: windows with a needs pane, two needs panes (one '!'), done, both, neither, for both formats.",
+  "acceptance": [
+    "/bin/bash tests/agent-status.sh",
+    "shellcheck tmux/scripts/agent-status tests/agent-status.sh",
+    "grep -q 'R4:' tests/agent-status.sh",
+    "grep -q 'source-file -q ~/.config/tmux/agent-status.conf' tmux.conf",
+    "grep -c 'E:@agent_window_marker' tmux.conf | grep -qx 2",
+    "grep -q 'tmux/scripts' install.sh && grep -q 'agent-status.conf' install.sh",
+    "bash -n install.sh",
+    "grep -q 'prefix + a' README.md"
+  ],
+  "dependsOn": [
+    "04-navigation"
+  ],
+  "priority": 5
+}

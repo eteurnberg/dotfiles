@@ -1,0 +1,19 @@
+{
+  "id": "01-hook-state",
+  "title": "Claude Code hook events set each tmux pane's agent state, proven against a private tmux server",
+  "description": "Create tmux/scripts/agent-status (executable, #!/usr/bin/env bash, bash 3.2-safe, set -u) and tests/agent-status.sh. Implement per spec.md: 'Pane options (the data)', the script preamble (TMUX server selection, PATH prepend, silent exit 0, test-only controls @agent_test_unfocused), 'agent-status hook <event>' including the entrypoint/TMUX_PANE guards and early exit, 'sync_window', 'is_viewed', and 'agent-status seen' (with its client refresh). Leave sweep, list, next, menu and goto to later tasks, but structure the script as a subcommand dispatch so they slot in.\n\nThe test harness follows spec.md 'Testing': a plain bash script in the style of ~/dev/pitstop/tests/guard-bash.sh, printing ok/FAIL per case and exiting non-zero on any failure. It starts `tmux -L agent-status-test -f /dev/null`, points the script at it via $TMUX, attaches a control-mode client kept open on a FIFO, and kills the server on exit. It must never touch the default tmux server. agent-status.conf doesn't exist yet: don't source it. Label every case with the brief requirement it covers, as 'R<n>: <description>', so later tasks and acceptance can find them. Build test-first with the tdd skill.\n\nCases for this task (spec 'How each requirement is verified'): R1 (all rows), R2 hook-side rows (needs then tool-done / prompt), R3 stop-while-viewed, stop with @agent_test_unfocused, done pane in a client-less session stays done after seen, R6 border toggle rows except the sweep one, R10, R13, R14, and the 'All' row: every hook call has empty stdout and stderr, including with no client attached.",
+  "acceptance": [
+    "/bin/bash tests/agent-status.sh",
+    "shellcheck tmux/scripts/agent-status tests/agent-status.sh",
+    "grep -q 'R1:' tests/agent-status.sh",
+    "grep -q 'R2:' tests/agent-status.sh",
+    "grep -q 'R3:' tests/agent-status.sh",
+    "grep -q 'R6:' tests/agent-status.sh",
+    "grep -q 'R10:' tests/agent-status.sh",
+    "grep -q 'R13:' tests/agent-status.sh",
+    "grep -q 'R14:' tests/agent-status.sh",
+    "test -x tmux/scripts/agent-status"
+  ],
+  "dependsOn": [],
+  "priority": 1
+}

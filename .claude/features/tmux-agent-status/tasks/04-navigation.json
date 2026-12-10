@@ -1,0 +1,17 @@
+{
+  "id": "04-navigation",
+  "title": "prefix+a cycles to and prefix+A picks the Claude sessions needing attention, across tmux sessions",
+  "description": "Add 'list', 'next', 'menu' and 'goto' to tmux/scripts/agent-status per the spec.md sections of those names: needs-then-done ordering by @agent_since with numeric pane-id tie-break, wrap-around cycling, the 'No Claude session needs you' message, display-menu labels with # escaped as ##, item commands '\"$0\" goto <pane> <client>', AGENT_STATUS_DRY_RUN=1 printing the display-menu command, goto's most-recent-client default, switch-client/select-window/select-pane then seen. Add the two key bindings to tmux/agent-status.conf (spec 'Keys'). Extend tests test-first: R3 'done pane then goto → idle', R7 rows (list order with A,B needs and C done; repeated next visits A,B,C then A; only-listed or empty → pane unchanged; target in another session switches the client's session), R8 rows (dry-run items and labels; window named a#b'c gives a literal label and every printed item command parses via source-file -n; list-keys -T prefix a and A show the bindings), R9 rows (goto without client picks most recently active; with no clients, no error), and the empty-list case under /bin/bash.",
+  "acceptance": [
+    "/bin/bash tests/agent-status.sh",
+    "shellcheck tmux/scripts/agent-status tests/agent-status.sh",
+    "grep -q 'R3:' tests/agent-status.sh",
+    "grep -q 'R7:' tests/agent-status.sh",
+    "grep -q 'R8:' tests/agent-status.sh",
+    "grep -q 'R9:' tests/agent-status.sh"
+  ],
+  "dependsOn": [
+    "03-conf"
+  ],
+  "priority": 4
+}

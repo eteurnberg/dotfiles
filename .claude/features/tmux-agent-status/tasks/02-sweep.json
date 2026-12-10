@@ -1,0 +1,17 @@
+{
+  "id": "02-sweep",
+  "title": "agent-status sweep repairs stale and closed-dialog states and prints the attention counts",
+  "description": "Add the 'agent-status sweep' subcommand per spec.md 'agent-status sweep', steps 1-5: dead @agent_pid cleanup, the closed-dialog check (3 s grace via @agent_since, capture-pane -pJ, last 5 non-empty lines, AGENT_DIALOG_FOOTER='Esc to cancel' in one constant), missed views via seen (without refresh), sync_window for every relevant window, and the counts output format. Extend tests/agent-status.sh (existing harness, 'R<n>:' labels) test-first with: R2 sweep rows (needs 1 s old without footer stays needs; 4 s old without footer → working; 4 s old with footer stays needs; same in a 30-column pane where the footer wraps; set @agent_since back in time, no sleeps), R5 sweep stdout for 0/0, 2 needs, 1 done, both, R6 'needs, footer gone, sweep → border unset', R11 killed-PID cleanup restoring monitor-activity. R12 is covered by R11; note it in a comment.",
+  "acceptance": [
+    "/bin/bash tests/agent-status.sh",
+    "shellcheck tmux/scripts/agent-status tests/agent-status.sh",
+    "grep -q 'R2:' tests/agent-status.sh",
+    "grep -q 'R5:' tests/agent-status.sh",
+    "grep -q 'R6:' tests/agent-status.sh",
+    "grep -q 'R11:' tests/agent-status.sh"
+  ],
+  "dependsOn": [
+    "01-hook-state"
+  ],
+  "priority": 2
+}
