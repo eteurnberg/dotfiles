@@ -11,3 +11,38 @@ Learnings:
 
 Follow-ups:
 - Add a test that `seen` and state-changing hooks refresh clients, for example by checking that the control-mode client receives a %-notification line. The spec doesn't list this as a case yet.
+
+## 02-sweep: agent-status sweep repairs stale and closed-dialog states and prints the attention counts (2026-12-10)
+
+I added `agent-status sweep` to tmux/scripts/agent-status, covering steps 1–5 of the spec, in three commits (0c27bde, 90f37bc, 836ebbe). All acceptance commands pass: the test suite passed 10 runs in a row and shellcheck is clean.
+
+What the sweep does:
+- **Step 1:** clears all three options on any pane whose `@agent_pid` fails `kill -0`.
+- **Step 2:** turns a `needs` pane whose `@agent_since` is at least 3 s old into `working` if the dialog footer isn't on screen. It reads the screen with `capture-pane -pJ` and looks at the last 5 non-empty lines. The footer text lives in the one constant `AGENT_DIALOG_FOOTER`.
+- **Step 3:** runs `seen` without refreshing clients.
+- **Step 4:** runs `sync_window` on each window that had a Claude pane before step 1 cleared it, or whose pane border is set.
+- **Step 5:** prints the counts as `#[fg=colour1]! N #[fg=colour2]✓ M ` (each part only when non-zero), or nothing.
+
+Tests added to tests/agent-status.sh:
+- **R2:** needs 1 s old stays needs; 4 s old with no footer becomes working; 4 s old with the footer stays needs; the same in a 30-column pane where the footer wraps. A setup check confirms the footer really is split without `-J`. Ages are set by backdating `@agent_since`, with no sleeps.
+- **R5:** sweep output for 0/0, 2 needs, both, and 1 done.
+- **R6:** needs, footer gone, sweep → border unset.
+- **R11:** a dead PID, then sweep → all options unset and activity monitoring restored, with a comment that this also covers R12.
+- **R3 (extra):** a viewed `done` pane turns idle on sweep, so step 3 has a test.
+
+I also checked that the tests can fail: with a wrong footer constant, without `-J`, or with no grace period / a 50-line window, the matching cases fail.
+
+Two choices to know about:
+- **Finding windows with a border set:** the sweep treats a window whose effective `pane-border-status` is `top` as set at window level. That holds because only `sync_window` sets it and the global default is off. Checking each window with `show -w` would cost one tmux call per window instead.
+- **A `needs` pane with no `@agent_pid`** still gets the dialog check. This case has no test.
+
+Learnings:
+- tests/agent-status.sh: never `cmd &` then `kill $!` right away. The kill can land on the test script's own fork before it starts `cmd`, and that fork runs the EXIT trap, which kills the test server. To get a dead PID, use `$(/bin/sh -c 'echo $$')`.
+- tests/agent-status.sh has helpers `sweep`, `aged <pane> <secs>` (backdates @agent_since) and `dialog_pane <session> <text>` (a window that prints <text> with printf %b and waits until the footer is drawn). FOOTER holds 'Esc to cancel'.
+- `new-session -d -x 30 -y 10` gives a 30-column pane even with no client attached, which is useful for wrap tests.
+- The sweep counts states across every pane on the server, so count tests reset all @agent_state first (see the R5 section).
+- In the script, the internal mark_seen marks viewed panes without refreshing; cmd_seen adds the refresh. sweep calls mark_seen.
+
+Follow-ups:
+- Every worktree runs tests/agent-status.sh on the same socket (`-L agent-status-test`), and each run's cleanup kills that server. Concurrent runs, such as parallel pipeline workers, can therefore kill each other's server. Fix: use `agent-status-test-$$` and update the spec's wording.
+- There's no test for the sweep's dialog check on a `needs` pane that has no @agent_pid (the hook runs without CLAUDE_PID).

@@ -8,6 +8,7 @@
 # Usage:
 #   agent-status hook <event>   from Claude Code hooks; prints nothing
 #   agent-status seen           mark viewed done panes idle
+#   agent-status sweep          repair stale state; print the attention counts
 #
 # Runs against whichever server $TMUX names, else the default one. Every
 # subcommand exits 0. Written for bash 3.2.
@@ -19,6 +20,12 @@ set -u
 
 # The notification's click action runs this with a minimal environment.
 PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Every Claude dialog's footer holds this. If a release drops it, closed
+# dialogs are detected early instead of late.
+AGENT_DIALOG_FOOTER='Esc to cancel'
+# Seconds between PermissionRequest and the dialog being drawn.
+DIALOG_GRACE=3
 
 t() { tmux "$@" 2>/dev/null; }
 
@@ -80,6 +87,54 @@ sync_window() {
     t "${activity[@]}" \; "${border[@]}"
 }
 
+# shows_dialog <pane>: the footer is in the last 5 non-empty screen lines,
+# where Claude draws it above its status line. -J joins wrapped lines.
+shows_dialog() {
+    t capture-pane -pJ -t "$1" | grep -v '^[[:space:]]*$' | tail -n 5 |
+        grep -qF "$AGENT_DIALOG_FOOTER"
+}
+
+unset_all() {
+    t set -pu -t "$1" @agent_state \; set -pu -t "$1" @agent_since \; set -pu -t "$1" @agent_pid
+}
+
+# print_counts: "! N" needs and "✓ M" done panes, each only when non-zero.
+print_counts() {
+    local state needs=0 done=0 out=''
+    while read -r state; do
+        case "$state" in
+            needs) needs=$((needs + 1)) ;;
+            done) done=$((done + 1)) ;;
+        esac
+    done < <(t list-panes -a -F '#{@agent_state}')
+    [ "$needs" -gt 0 ] && out="#[fg=colour1]! $needs "
+    [ "$done" -gt 0 ] && out="$out#[fg=colour2]✓ $done "
+    printf '%s' "$out"
+}
+
+cmd_sweep() {
+    local pane window pid state since border now windows=' '
+    now=$(date +%s)
+
+    while IFS='|' read -r pane window pid state since border; do
+        # Windows are picked before their pids are cleared. Only sync_window
+        # sets the border and the global default is off, so "top" is its mark.
+        if [ -n "$pid" ] || [ "$border" = top ]; then
+            case "$windows" in *" $window "*) ;; *) windows="$windows$window " ;; esac
+        fi
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+            unset_all "$pane"
+        elif [ "$state" = needs ] && [ $((now - ${since:-0})) -ge "$DIALOG_GRACE" ] &&
+            ! shows_dialog "$pane"; then
+            set_state "$pane" working
+        fi
+    done < <(t list-panes -a -F '#{pane_id}|#{window_id}|#{@agent_pid}|#{@agent_state}|#{@agent_since}|#{pane-border-status}')
+
+    mark_seen || true
+    for window in $windows; do sync_window "$window"; done
+    print_counts
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -126,6 +181,7 @@ main() {
     case "$cmd" in
         hook) cmd_hook "$@" >/dev/null 2>&1 ;;
         seen) cmd_seen ;;
+        sweep) cmd_sweep ;;
     esac
 }
 
