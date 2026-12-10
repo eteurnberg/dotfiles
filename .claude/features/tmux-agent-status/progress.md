@@ -93,3 +93,24 @@ Follow-ups:
 - Concurrent runs of tests/agent-status.sh share the socket name agent-status-test and can kill each other's server (open since 02).
 - No test presses prefix+a itself (e.g. `send-keys -K -c <client> C-b a`) to cover run-shell's #{client_name}/#{pane_id} expansion end to end.
 - The menu item's script path is double-quoted inside tmux single quotes; a path containing a quote or # would break it. The installed path is safe.
+
+## 05-go-live: tmux loads agent status: install links it, tmux.conf sources it and shows the window marker, README documents it (2026-12-10)
+
+Agent status is now switched on in tmux. I wrote the tests first and committed in three steps (6c1d9d4, e6e21ad, 9c930ef). Every acceptance command passes, and the full suite passed 6 runs in a row.
+
+- **Tests:** after sourcing agent-status.conf, `tests/agent-status.sh` now pulls tmux.conf's two window-format lines out with grep and applies them. New R4 cases check both formats for five windows: one needs pane, two needs panes (a single `!`), done, needs+done+working, and neither. The expected strings are written out in full, including the theme's Powerline separators (U+E0B0 and U+E0B1, written as `$'\x..'` bytes so they work in bash 3.2).
+- **tmux.conf:** the header's minimum version moves to 3.8. `#{E:@agent_window_marker}` goes right after `#W` in both window formats, followed by `#[fg=colour10,bg=colour0]` and `#[fg=colour7,bg=colour11]` respectively. `source-file -q ~/.config/tmux/agent-status.conf` sits after the theme and before the keybinds. The file still parses (checked with `source-file -n` on a private server).
+- **install.sh:** `step_symlinks` links `tmux/scripts` and `tmux/agent-status.conf` into `~/.config/tmux`, next to `layouts`.
+- **README:** the minimum moves to 3.8, the table has `prefix + a` and `prefix + A`, and a short paragraph covers the markers, counts and border label, says the Claude Code side is wired in pitstop, and says how to run `./tests/agent-status.sh`. The test-only controls aren't mentioned.
+
+I didn't run `install.sh` or reload your tmux. The first commit (6c1d9d4) holds the R4 tests before tmux.conf had the marker, so the suite fails at that commit; it passes again from e6e21ad.
+
+Learnings:
+- tmux.conf's theme format lines contain Powerline glyphs (U+E0B0 is EE 82 B0, U+E0B1 is EE 82 B1 in UTF-8) that you can't see when reading the file. Expected strings and string-replacement anchors must include them. In tests, write them as $'\xee\x82\xb0' and $'\xee\x82\xb1'.
+- tests/agent-status.sh applies tmux.conf's window formats by grepping '^set -wg window-status(-current)?-format ' into $WORK/formats.conf and sourcing that file. Changing those lines' prefix in tmux.conf will break the harness.
+- tests/agent-status.sh has a marked_window <name> <state|->... helper in the R4 section. It sets @agent_state and @agent_since directly, with no hook and no pid.
+- To check that tmux.conf parses without touching the user's server: tmux -L <tmp> -f /dev/null new -d \; source-file -n tmux.conf \; kill-server
+
+Follow-ups:
+- Concurrent runs of tests/agent-status.sh share the socket name agent-status-test and can kill each other's server. This has been open since 02.
+- The pitstop handoff (hook wiring and notify.sh calling goto) is still to be done by hand after merge, followed by running install.sh and reloading tmux with prefix + r.
