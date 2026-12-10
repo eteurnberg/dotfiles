@@ -46,3 +46,33 @@ Learnings:
 Follow-ups:
 - Every worktree runs tests/agent-status.sh on the same socket (`-L agent-status-test`), and each run's cleanup kills that server. Concurrent runs, such as parallel pipeline workers, can therefore kill each other's server. Fix: use `agent-status-test-$$` and update the spec's wording.
 - There's no test for the sweep's dialog check on a `needs` pane that has no @agent_pid (the hook runs without CLAUDE_PID).
+
+## 03-conf: tmux/agent-status.conf renders markers, border label and counts and marks panes viewed on selection (2026-12-10)
+
+I added tmux/agent-status.conf following the spec, except the two key bindings, which belong to task 04. All acceptance commands pass, and the full suite passed 15 runs in a row. Everything is in one commit, 556410b.
+
+What the conf contains:
+- A header saying only a full tmux.conf reload is supported.
+- @agent_status set to ~/.config/tmux/scripts/agent-status.
+- @agent_window_marker, which matches the panes' states joined into one string (#{m:*needs*,#{P:#{@agent_state} }}) and the same for done.
+- pane-border-format: "needs input" for a needs pane, otherwise tmux 3.8's default copied verbatim. I checked it against `show -gv pane-border-format` on a fresh server.
+- The two-step status-right: @agent_theme_status_right, then the #() sweep prefix.
+- Five `set-hook -g` hooks that run `#{@agent_status} seen` in the background.
+
+tmux.conf is unchanged.
+
+Test changes:
+- The harness reads tmux's default border format first, sets a sample theme status-right, sources the conf, then sets @agent_status to the repo's script.
+- R3: a done pane becomes idle after select-window and select-pane are sent through the control client's FIFO. The test polls for up to 5 s. With the set-hook lines removed, this case fails.
+- R5: status-right holds the sweep call followed by the theme value, and @agent_theme_status_right still equals the sample theme string.
+- R6: a needs pane renders `#[fg=colour1,bold] needs input `. A working pane renders the same as tmux's own default format, with mouse both off and on. While writing the tests I also rendered the window marker by hand for none, two needs, done, and both; task 04 adds the real R4 tests for it.
+
+Learnings:
+- tests/agent-status.sh: the conf is sourced right after the server starts, so every later select-window, select-pane or focus change starts an async `seen`. 15 runs passed with no flakes, but a new case that expects `done` on a viewed pane could race with it.
+- tests/agent-status.sh: send commands as the control client with `printf '...\n' >&3`. The FIFO's write end is open on fd 3.
+- tests/agent-status.sh has DEFAULT_BORDER_FORMAT (tmux's own default, read before sourcing) and THEME_STATUS_RIGHT (the sample theme value set before sourcing).
+- Writing `#[fg=colour1#,bold]` inside a #{?...} branch renders as `#[fg=colour1,bold]` in display -p output.
+- In the conf, set-hook commands use `'run-shell -b "#{@agent_status} seen"'`. The path has a leading ~, which sh expands because it isn't quoted.
+
+Follow-ups:
+- Every worktree runs tests/agent-status.sh on the same socket name (agent-status-test), so parallel pipeline runs can kill each other's server. This was flagged in 02 and is still open.

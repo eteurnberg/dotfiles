@@ -77,6 +77,13 @@ unset TMUX_PANE CLAUDE_PID CLAUDE_CODE_ENTRYPOINT
 
 T -f /dev/null new-session -d -s main -x 120 -y 40
 T set -wg monitor-activity on
+# tmux's own default, before the conf replaces it.
+DEFAULT_BORDER_FORMAT=$(T show -gv pane-border-format)
+# Stands in for tmux.conf's theme, which is set before the conf is sourced.
+THEME_STATUS_RIGHT='#[fg=colour7] %H:%M #h '
+T set -g status-right "$THEME_STATUS_RIGHT"
+T source-file "$ROOT/tmux/agent-status.conf"
+T set -g @agent_status "$SCRIPT"
 TMUX="$(T display -p '#{socket_path},#{pid},0')"
 export TMUX
 
@@ -142,6 +149,23 @@ check "R3: a done pane that is viewed turns idle on seen" idle "$(state "$P")"
 check "R3: a done inactive pane stays done after seen" "done" "$(state "$INACTIVE")"
 check "R3: a done pane in a window that isn't current stays done after seen" "done" "$(state "$HIDDEN")"
 check "R3: a done pane in a session with no client stays done after seen" "done" "$(state "$LONELY")"
+
+echo "R3: viewed through tmux hooks"
+P=$(new_pane main)
+Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$Q" prompt
+T set -g @agent_test_unfocused on
+hook "$Q" stop
+T set -gu @agent_test_unfocused
+check "R3: setup: a done pane in a window that isn't current" "done" "$(state "$Q")"
+printf 'select-window -t %s\nselect-pane -t %s\n' "$Q" "$Q" >&3
+tries=0
+until [ "$(state "$Q")" = idle ] || [ "$tries" -ge 100 ]; do
+    sleep 0.05
+    tries=$((tries + 1))
+done
+check "R3: done pane becomes idle after only select-window and select-pane from the control client" \
+    idle "$(state "$Q")"
 
 echo "R1: session boundaries"
 P=$(new_pane main)
@@ -296,6 +320,26 @@ check "R5: sweep with 2 needs and 1 done" "#[fg=colour1]! 2 #[fg=colour2]✓ 1 "
 hook "$A" tool-done
 hook "$B" tool-done
 check "R5: sweep with 1 done" "#[fg=colour2]✓ 1 " "$(sweep)"
+
+echo "R5: status-right wiring"
+check "R5: show -gv status-right holds the sweep call followed by the theme value" \
+    "#(#{@agent_status} sweep)#{E:@agent_theme_status_right}|$THEME_STATUS_RIGHT" \
+    "$(T show -gv status-right)|$(T show -gv @agent_theme_status_right)"
+
+echo "R6: border format"
+P=$(new_pane main)
+Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$P" needs
+hook "$Q" prompt
+check "R6: pane-border-format for a needs pane → needs input" "#[fg=colour1,bold] needs input " \
+    "$(T display -p -t "$P" '#{E:pane-border-format}')"
+for mouse in off on; do
+    T set -g mouse "$mouse"
+    check "R6: pane-border-format for a working pane (mouse $mouse) → tmux's default" \
+        "$(T display -p -t "$Q" "$DEFAULT_BORDER_FORMAT")" \
+        "$(T display -p -t "$Q" '#{E:pane-border-format}')"
+done
+T set -gu mouse
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
