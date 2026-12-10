@@ -104,19 +104,24 @@ T set -g @agent_test_unfocused on
 hook "$P" stop
 T set -gu @agent_test_unfocused
 check "R3: stop with @agent_test_unfocused on → done" done "$(state "$P")"
-Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
-hook "$Q" prompt
-hook "$Q" stop
-check "R3: stop on an inactive pane of the current window → done" done "$(state "$Q")"
-Q=$(new_pane main)
-hook "$Q" prompt
-hook "$Q" stop
-check "R3: stop in a window that isn't current → done" done "$(state "$Q")"
+INACTIVE=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$INACTIVE" prompt
+hook "$INACTIVE" stop
+check "R3: stop on an inactive pane of the current window → done" done "$(state "$INACTIVE")"
+HIDDEN=$(new_pane main)
+hook "$HIDDEN" prompt
+hook "$HIDDEN" stop
+check "R3: stop in a window that isn't current → done" done "$(state "$HIDDEN")"
 T new-session -d -s lonely
-Q=$(T display -p -t lonely: '#{pane_id}')
-hook "$Q" prompt
-hook "$Q" stop
-check "R3: stop in a session with no client → done" done "$(state "$Q")"
+LONELY=$(T display -p -t lonely: '#{pane_id}')
+hook "$LONELY" prompt
+hook "$LONELY" stop
+check "R3: stop in a session with no client → done" done "$(state "$LONELY")"
+check "R3: seen prints nothing" "" "$(/bin/bash "$SCRIPT" seen 2>&1)"
+check "R3: a done pane that is viewed turns idle on seen" idle "$(state "$P")"
+check "R3: a done inactive pane stays done after seen" done "$(state "$INACTIVE")"
+check "R3: a done pane in a window that isn't current stays done after seen" done "$(state "$HIDDEN")"
+check "R3: a done pane in a session with no client stays done after seen" done "$(state "$LONELY")"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"

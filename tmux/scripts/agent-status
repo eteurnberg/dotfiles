@@ -36,6 +36,33 @@ is_viewed() {
     return 1
 }
 
+set_state() {
+    t set -p -t "$1" @agent_state "$2" \; set -p -t "$1" @agent_since "$(date +%s)"
+}
+
+refresh_clients() {
+    local client
+    while read -r client; do
+        t refresh-client -S -t "$client"
+    done < <(t list-clients -F '#{client_name}')
+}
+
+# mark_seen: turns every viewed done pane idle. Fails when nothing changed.
+mark_seen() {
+    local pane state changed=1
+    while IFS='|' read -r pane state; do
+        if [ "$state" = done ] && is_viewed "$pane"; then
+            set_state "$pane" idle
+            changed=0
+        fi
+    done < <(t list-panes -a -F '#{pane_id}|#{@agent_state}')
+    return "$changed"
+}
+
+cmd_seen() {
+    if mark_seen; then refresh_clients; fi
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local new_state cur_state cur_pid new_pid
@@ -57,8 +84,7 @@ cmd_hook() {
     esac
 
     if [ -n "$new_state" ]; then
-        t set -p -t "$pane" @agent_state "$new_state" \; \
-            set -p -t "$pane" @agent_since "$(date +%s)"
+        set_state "$pane" "$new_state"
     fi
     t set -p -t "$pane" @agent_pid "$new_pid"
 }
@@ -68,6 +94,7 @@ main() {
     [ $# -gt 0 ] && shift
     case "$cmd" in
         hook) cmd_hook "$@" >/dev/null 2>&1 ;;
+        seen) cmd_seen ;;
     esac
 }
 
