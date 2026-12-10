@@ -75,6 +75,48 @@ P=$(new_pane main)
 hook "$P" session-start
 check "R1: session-start leaves no state" "" "$(state "$P")"
 check "R1: session-start records the claude pid" "$$" "$(pid_of "$P")"
+hook "$P" prompt
+check "R1: prompt → working" working "$(state "$P")"
+hook "$P" needs
+check "R1: needs → needs" needs "$(state "$P")"
+T set -g @agent_test_unfocused on
+hook "$P" stop
+T set -gu @agent_test_unfocused
+check "R1: stop while unfocused → done" done "$(state "$P")"
+
+echo "R2: leaving needs you"
+P=$(new_pane main)
+hook "$P" needs
+hook "$P" tool-done
+check "R2: needs, then tool-done → working" working "$(state "$P")"
+hook "$P" needs
+hook "$P" prompt
+check "R2: needs, then prompt → working" working "$(state "$P")"
+
+echo "R3: viewed"
+P=$(new_pane main)
+T select-window -t "$P"
+hook "$P" prompt
+hook "$P" stop
+check "R3: stop on the active pane of the client's current window → idle" idle "$(state "$P")"
+hook "$P" prompt
+T set -g @agent_test_unfocused on
+hook "$P" stop
+T set -gu @agent_test_unfocused
+check "R3: stop with @agent_test_unfocused on → done" done "$(state "$P")"
+Q=$(T split-window -d -P -F '#{pane_id}' -t "$P")
+hook "$Q" prompt
+hook "$Q" stop
+check "R3: stop on an inactive pane of the current window → done" done "$(state "$Q")"
+Q=$(new_pane main)
+hook "$Q" prompt
+hook "$Q" stop
+check "R3: stop in a window that isn't current → done" done "$(state "$Q")"
+T new-session -d -s lonely
+Q=$(T display -p -t lonely: '#{pane_id}')
+hook "$Q" prompt
+hook "$Q" stop
+check "R3: stop in a session with no client → done" done "$(state "$Q")"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"
