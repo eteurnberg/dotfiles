@@ -421,6 +421,44 @@ hook "$X" needs
 check "R7: next to a pane in another session → the client switches session" "elsewhere|$X" \
     "$(next_from "$A" >/dev/null; client_session "$CLIENT")|$(client_pane "$CLIENT")"
 
+echo "R8: picker"
+clear_states
+hook "$A" needs
+T rename-window -t "$C" "a#b'c"
+hook "$C" prompt
+hook "$C" stop
+aged "$C" 30
+aged "$A" 20
+menu=$(AGENT_STATUS_DRY_RUN=1 /bin/bash "$SCRIPT" menu "$CLIENT" 2>&1)
+# The dry run prints the command line shell-quoted; eval splits it into argv.
+eval "set -- $menu"
+check "R8: dry-run menu has one item (label, key, command) per list entry" 9 "$#"
+# Padding keeps the checks below from tripping set -u when items are missing.
+set -- "$@" "" "" "" "" "" "" "" "" ""
+check "R8: dry-run menu targets the client" "display-menu -c $CLIENT" "$1 $2 $3"
+check "R8: needs item → label ! session:window, goto command" \
+    "! main:wa||run-shell -b '\"$SCRIPT\" goto $A $CLIENT'" "$4|$5|$6"
+check "R8: done item → label ✓ session:window with # escaped, goto command" \
+    "✓ main:a##b'c||run-shell -b '\"$SCRIPT\" goto $C $CLIENT'" "$7|$8|$9"
+check "R8: a window named a#b'c gives a label that shows the name literally" \
+    "✓ main:a#b'c" "$(T display -p "$7")"
+for item in "$6" "$9"; do
+    printf '%s\n' "$item" >"$WORK/item.conf"
+    check "R8: item command parses on the server: $item" 0 \
+        "$(T source-file -n "$WORK/item.conf" 2>&1; echo $?)"
+done
+T source-file "$WORK/item.conf"
+tries=0
+until [ "$(client_pane "$CLIENT")" = "$C" ] || [ "$tries" -ge 100 ]; do
+    sleep 0.05
+    tries=$((tries + 1))
+done
+check "R8: running the done item's command shows that pane" "$C" "$(client_pane "$CLIENT")"
+clear_states
+check "R8: dry-run menu with an empty list prints nothing" "" \
+    "$(AGENT_STATUS_DRY_RUN=1 /bin/bash "$SCRIPT" menu "$CLIENT" 2>&1)"
+check "R8: menu with an empty list shows the message" $((shown + 3)) "$(nothing_messages $((shown + 2)))"
+
 echo "R9: goto without a client"
 # client_activity has 1 s resolution and only key input moves it, so the
 # second client attaches and the keys are sent a second apart.

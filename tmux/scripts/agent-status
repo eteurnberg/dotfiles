@@ -12,6 +12,7 @@
 #   agent-status list           panes needing attention, in jump order
 #   agent-status next <client> <current_pane>
 #                               go to the next entry in the list
+#   agent-status menu <client>  pick an entry of the list from a menu
 #   agent-status goto <pane> [<client>]
 #                               show <pane>; default: most recently active client
 #
@@ -19,7 +20,8 @@
 # subcommand exits 0. Written for bash 3.2.
 #
 # Test-only: the global option @agent_test_unfocused on makes every client
-# count as unfocused.
+# count as unfocused. AGENT_STATUS_DRY_RUN=1 makes menu print its
+# display-menu command line, shell-quoted, instead of running it.
 
 set -u
 
@@ -181,6 +183,25 @@ cmd_next() {
     cmd_goto "$target" "$client"
 }
 
+# cmd_menu <client>: a menu of the list; each item runs goto. Labels are
+# formats, so # is doubled. Names never enter the item commands.
+cmd_menu() {
+    local client="${1:-}" pane state name mark args=()
+    while read -r pane state name; do
+        mark='✓'
+        [ "$state" = needs ] && mark='!'
+        args+=("$mark ${name//#/##}" '' "run-shell -b '\"$0\" goto $pane $client'")
+    done < <(cmd_list)
+    if [ "${#args[@]}" -eq 0 ]; then
+        t display-message -c "$client" "$NOTHING_NEEDS_YOU"
+    elif [ "${AGENT_STATUS_DRY_RUN:-}" = 1 ]; then
+        printf '%q ' display-menu -c "$client" "${args[@]}"
+        echo
+    else
+        t display-menu -c "$client" "${args[@]}"
+    fi
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -231,6 +252,7 @@ main() {
         list) cmd_list ;;
         goto) cmd_goto "$@" ;;
         next) cmd_next "$@" ;;
+        menu) cmd_menu "$@" ;;
     esac
 }
 
