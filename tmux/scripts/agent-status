@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+#
+# Claude Code session state per tmux pane, kept in pane options:
+#   @agent_pid    PID of the interactive claude process in the pane
+#   @agent_state  working | needs | done | idle (unset: no state)
+#   @agent_since  epoch seconds when @agent_state last changed
+#
+# Usage:
+#   agent-status hook <event>   from Claude Code hooks; prints nothing
+#   agent-status seen           mark viewed done panes idle
+#
+# Runs against whichever server $TMUX names, else the default one. Every
+# subcommand exits 0. Written for bash 3.2.
+#
+# Test-only: the global option @agent_test_unfocused on makes every client
+# count as unfocused.
+
+set -u
+
+# The notification's click action runs this with a minimal environment.
+PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+t() { tmux "$@" 2>/dev/null; }
+
+cmd_hook() {
+    local event="${1:-}" pane="${TMUX_PANE:-}"
+    local new_state cur_state cur_pid new_pid
+
+    [ -t 0 ] || cat >/dev/null
+    [ -n "$pane" ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" = cli ] || return 0
+
+    IFS='|' read -r cur_state cur_pid < <(
+        t display -p -t "$pane" '#{@agent_state}|#{@agent_pid}'
+    ) || return 0
+    new_pid="${CLAUDE_PID:-$cur_pid}"
+
+    case "$event" in
+        session-start) new_state= ;;
+        prompt | tool-done) new_state=working ;;
+        *) return 0 ;;
+    esac
+
+    if [ -n "$new_state" ]; then
+        t set -p -t "$pane" @agent_state "$new_state"
+    fi
+    t set -p -t "$pane" @agent_pid "$new_pid"
+}
+
+main() {
+    local cmd="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        hook) cmd_hook "$@" >/dev/null 2>&1 ;;
+    esac
+}
+
+main "$@"
+exit 0
