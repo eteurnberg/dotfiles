@@ -45,6 +45,7 @@ hook() {
     check "All: hook $event on $pane is silent" "" "$output"
 }
 
+sweep() { /bin/bash "$SCRIPT" sweep; }
 state() { T display -p -t "$1" '#{@agent_state}'; }
 pid_of() { T display -p -t "$1" '#{@agent_pid}'; }
 window_opt() { T show -wv -t "$1" "$2"; }
@@ -200,6 +201,21 @@ check "R14: hook with neither TMUX nor TMUX_PANE is silent" "" "$output"
 hook %999 needs
 check "All: hook on a pane that doesn't exist changes nothing" "working|$$" \
     "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}')"
+
+echo "R11: gone sessions"
+# R12 (no state after a restore) is covered here: restored panes keep only
+# dead PIDs, and nothing is persisted to test.
+# The PID of a process that has exited. Killing a background job instead can
+# hit this script's fork before it execs, which runs the EXIT trap.
+DEAD=$(/bin/sh -c 'echo $$')
+P=$(new_pane main)
+hook "$P" needs CLAUDE_PID="$DEAD"
+check "R11: setup: a Claude pane has activity monitoring off" off "$(window_opt "$P" monitor-activity)"
+sweep >/dev/null
+check "R11: dead claude pid, then sweep → all options unset" "||" \
+    "$(T display -p -t "$P" '#{@agent_state}|#{@agent_pid}|#{@agent_since}')"
+check "R11: dead claude pid, then sweep → activity monitoring restored" "" \
+    "$(window_opt "$P" monitor-activity)"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "all passed"

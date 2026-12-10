@@ -8,6 +8,7 @@
 # Usage:
 #   agent-status hook <event>   from Claude Code hooks; prints nothing
 #   agent-status seen           mark viewed done panes idle
+#   agent-status sweep          repair stale state; print the attention counts
 #
 # Runs against whichever server $TMUX names, else the default one. Every
 # subcommand exits 0. Written for bash 3.2.
@@ -80,6 +81,26 @@ sync_window() {
     t "${activity[@]}" \; "${border[@]}"
 }
 
+unset_all() {
+    t set -pu -t "$1" @agent_state \; set -pu -t "$1" @agent_since \; set -pu -t "$1" @agent_pid
+}
+
+cmd_sweep() {
+    local pane window pid border windows=' '
+
+    # The window-level border is only ever set by sync_window, and the global
+    # default is off, so an effective "top" marks a window to recheck.
+    while IFS='|' read -r pane window pid border; do
+        [ -n "$pid" ] || [ "$border" = top ] || continue
+        case "$windows" in *" $window "*) ;; *) windows="$windows$window " ;; esac
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+            unset_all "$pane"
+        fi
+    done < <(t list-panes -a -F '#{pane_id}|#{window_id}|#{@agent_pid}|#{pane-border-status}')
+
+    for window in $windows; do sync_window "$window"; done
+}
+
 cmd_hook() {
     local event="${1:-}" pane="${TMUX_PANE:-}"
     local window cur_state cur_pid new_state new_pid
@@ -126,6 +147,7 @@ main() {
     case "$cmd" in
         hook) cmd_hook "$@" >/dev/null 2>&1 ;;
         seen) cmd_seen ;;
+        sweep) cmd_sweep ;;
     esac
 }
 
