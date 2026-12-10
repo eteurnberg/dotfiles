@@ -107,7 +107,9 @@ T -C attach -t main <"$WORK/control" >/dev/null 2>&1 &
 exec 3>"$WORK/control"
 until [ -n "$(T list-clients -F x)" ]; do sleep 0.05; done
 CLIENT=$(T list-clients -F '#{client_name}')
-client_pane() { T display -p -c "$1" '#{pane_id}'; }
+# client_pane / client_session <client>: what that client shows.
+client_pane() { T list-clients -f "#{==:#{client_name},$1}" -F '#{pane_id}'; }
+client_session() { T list-clients -f "#{==:#{client_name},$1}" -F '#{session_name}'; }
 
 echo "R1: states"
 P=$(new_pane main)
@@ -398,7 +400,7 @@ for case in "$CLIENT $CLIENT2 second" "$CLIENT2 $CLIENT main"; do
     /bin/bash "$SCRIPT" goto "$P"
     check "R9: goto <pane> without a client moves only the most recently active client" \
         "$P|$other_session" \
-        "$(client_pane "$recent")|$(T display -p -c "$other" '#{session_name}')"
+        "$(client_pane "$recent")|$(client_session "$other")"
 done
 
 if [ "$FAILURES" -eq 0 ]; then
