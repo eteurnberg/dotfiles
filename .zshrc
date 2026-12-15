@@ -91,6 +91,9 @@ alias cr="cargo run"
 # Node/NPM
 alias npmrs="npm run serve"
 
+# Claude Code: a second account in its own config dir (see pitstop's README)
+alias claude-client='CLAUDE_CONFIG_DIR=$HOME/.claude-client claude'
+
 # Docker
 alias dockerka='docker stop $(docker ps -a -q)'
 
@@ -220,13 +223,20 @@ safari () {
 
 # Render any pandoc-readable file to PDF via typst. Output defaults to the
 # input's name with its extension swapped for .pdf; -o/--output overrides it.
+# --landscape uses tectonic on landscape A4 with wrapped table cells instead:
+# slower, but fits wide tables.
 # Prints the output path, so open_pdf can reuse it.
 convert_pdf() {
-  local -a output
-  zparseopts -D -E -F -- o:=output -output:=output || return 1
+  local -a output landscape
+  zparseopts -D -E -F -- o:=output -output:=output -landscape=landscape || return 1
   if (( $# != 1 )); then
-    echo "usage: $0 [-o|--output file.pdf] input" >&2
+    echo "usage: $0 [-o|--output file.pdf] [--landscape] input" >&2
     return 1
+  fi
+  local -a engine=(--pdf-engine=typst)
+  if (( $#landscape )); then
+    engine=(--pdf-engine=tectonic --columns=10 -V papersize=a4
+            -V geometry:landscape -V geometry:margin=1.5cm)
   fi
   local input=$1
   # zparseopts keeps the "=" of --output=file.
@@ -236,7 +246,7 @@ convert_pdf() {
     echo "$0: output would overwrite the input -- pass -o" >&2
     return 1
   fi
-  command pandoc --to=pdf --pdf-engine=typst -o "$pdf" -- "$input" && print -r -- "$pdf"
+  command pandoc --to=pdf "${engine[@]}" -o "$pdf" -- "$input" && print -r -- "$pdf"
 }
 
 # convert_pdf, then open the result in the default PDF viewer (Preview).
