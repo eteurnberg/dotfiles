@@ -11,6 +11,7 @@ brew "bat"        # .zshrc aliases cat -> bat
 brew "eza"        # .zshrc aliases ls/l/ll/la/lsa -> eza
 brew "fzf"        # .zshrc loads the oh-my-zsh fzf plugin
 brew "fnm"        # .zshrc evals `fnm env` for per-directory node versions
+brew "pnpm"
 brew "jq"         # used by claude setup, also general usage
 brew "terminal-notifier"  # pitstop hooks/notify.sh
 
