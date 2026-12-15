@@ -7,6 +7,7 @@ brew "neovim" # the primary editor; config lives in nvim/
 # CLI tools this repo's tracked config depends on
 brew "git-delta"  # .gitconfig sets core.pager = delta
 brew "lazygit"    # lazygit-config.yml
+brew "git-crypt"  # for encryption of credentials in a git repo
 brew "bat"        # .zshrc aliases cat -> bat
 brew "eza"        # .zshrc aliases ls/l/ll/la/lsa -> eza
 brew "fzf"        # .zshrc loads the oh-my-zsh fzf plugin
@@ -34,6 +35,7 @@ brew "mas"       # installs Mac App Store apps from a Brewfile
 brew "pandoc"    # document conversion; tectonic and typst are its PDF engines
 brew "tectonic"
 brew "typst"
+brew "gnupg"
 
 # Cloud CLIs
 brew "awscli"
